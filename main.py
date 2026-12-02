@@ -3186,7 +3186,7 @@ INDEX_HTML = r"""<!doctype html>
 <html lang="am"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><meta name="theme-color" content="#06180d"><title>&#x1260;&#x123D; &#x1260;&#x123D; &#x1262;&#x1295;&#x130E;</title><script src="https://telegram.org/js/telegram-web-app.js"></script><link rel="stylesheet" href="/static/style.css"></head>
 <body><main class="app-shell">
 <header class="topbar">
-  <div class="brand-info"><div class="eyebrow">&#x26A1; &#x1260;&#x123D; &#x1260;&#x123D; &#x1262;&#x1295;&#x130E; &#xB7; v22</div><h1 id="round-title">&#x12D9;&#x122D; #1</h1></div>
+  <div class="brand-info"><div class="eyebrow">&#x26A1; &#x1260;&#x123D; &#x1260;&#x123D; &#x1262;&#x1295;&#x130E; &#xB7; v23</div><h1 id="round-title">&#x12D9;&#x122D; #1</h1></div>
   <div class="top-scores">
     <div class="score-box"><span>PLAY</span><strong id="play-bal">0.00</strong></div>
     <div class="score-box win"><span>WIN</span><strong id="win-bal">0.00</strong></div>
@@ -3271,44 +3271,46 @@ INDEX_HTML = r"""<!doctype html>
 
 <section class="keno-section" id="keno-section" style="display:none;">
   <div class="kn-top">
-    <div class="kn-logo"><span class="kn-lg1">KE</span><span class="kn-lg2">NO</span> <em id="k-test" class="test-badge">ሙከራ</em></div>
-    <div class="kn-bal"><small>ቀሪ ብር</small><b id="k-bal">0.00</b></div>
-    <div class="kn-rid"><small>ዙር</small><b id="k-round">#1</b></div>
+    <div class="kn-logo"><span class="kn-lg1">KE</span><span class="kn-lg2">NO</span> <em id="k-test" class="test-badge">TEST</em> <button type="button" id="k-lang" class="kn-lang">EN</button></div>
+    <div class="kn-bal"><small id="k-l-bal">Balance</small><b id="k-bal">0.00</b></div>
+    <div class="kn-rid"><small id="k-l-rid">Round</small><b id="k-round">#1</b></div>
   </div>
   <div class="kn-timer" id="k-timer">00:00</div>
   <div class="kn-stage">
     <div id="k-stage-bet">
-      <div class="kn-pw"><span>ሊያሸንፉ የሚችሉት</span><b id="k-pw">0</b><button type="button" id="k-help" class="kn-q">?</button></div>
+      <div class="kn-pw"><span id="k-l-pw">Possible win</span><b id="k-pw">0</b><button type="button" id="k-help" class="kn-q">?</button></div>
       <div class="kn-ptab" id="k-ptab"></div>
       <div class="kn-slots" id="k-slots"></div>
-      <div class="kn-hint" id="k-hint">ከ1 እስከ 80 እስከ 10 ቁጥር ይምረጡ</div>
+      <div class="kn-hint" id="k-hint"></div>
     </div>
     <div id="k-stage-draw" style="display:none">
       <div class="kn-bigwrap"><div class="kn-big" id="k-big">—</div><div class="kn-cnt" id="k-cnt">0 / 20</div></div>
       <div class="kn-balls" id="k-balls"></div>
     </div>
   </div>
+  <div id="k-bet-area">
   <div class="k-grid" id="k-grid"></div>
   <div class="kn-stakebar">
     <button type="button" id="k-minus" class="kn-sb">−</button>
-    <input id="k-stake" type="number" inputmode="numeric" placeholder="ብር">
+    <input id="k-stake" type="number" inputmode="numeric" placeholder="ETB">
     <button type="button" id="k-plus" class="kn-sb">+</button>
     <button type="button" id="k-x2" class="kn-sb kn-txt">X2</button>
     <button type="button" id="k-max" class="kn-sb kn-txt">MAX</button>
-    <button type="button" id="k-quick" class="kn-sb" title="ራስ-ሰር ምረጥ">🎲</button>
-    <button type="button" id="k-clear" class="kn-sb" title="አጽዳ">✖</button>
+    <button type="button" id="k-quick" class="kn-sb" title="Quick pick">🎲</button>
+    <button type="button" id="k-clear" class="kn-sb" title="Clear">✖</button>
   </div>
   <button id="k-bet" class="k-bet" type="button">BET</button>
+  </div>
   <div class="kn-status" id="k-status"></div>
   <div class="kn-tabs" id="k-tabs">
-    <button type="button" class="on" data-kt="game">▶ ጨዋታ</button><button type="button" data-kt="history">🕘 ታሪኬ</button><button type="button" data-kt="results">✔ ውጤት</button><button type="button" data-kt="stats">📊 ስታቲስቲክስ</button><button type="button" data-kt="leaders">🏆 አሸናፊዎች</button>
+    <button type="button" class="on" data-kt="game"></button><button type="button" data-kt="history"></button><button type="button" data-kt="results"></button><button type="button" data-kt="stats"></button><button type="button" data-kt="leaders"></button>
   </div>
-  <div id="kt-game" class="kt-pane"><div class="kn-sub"><span id="k-all">ሁሉም 0</span><span id="k-my">የኔ ትኬቶች 0</span></div><div id="k-tickets"></div></div>
+  <div id="kt-game" class="kt-pane"><div class="kn-sub"><span id="k-all"></span><span id="k-my"></span></div><div id="k-tickets"></div></div>
   <div id="kt-history" class="kt-pane" style="display:none"></div>
   <div id="kt-results" class="kt-pane" style="display:none"></div>
   <div id="kt-stats" class="kt-pane" style="display:none"></div>
   <div id="kt-leaders" class="kt-pane" style="display:none"></div>
-  <div class="hint">ከ21 ዓመት በታች አይፈቀድም። ለመዝናኛ ብቻ ይጫወቱ፤ ማጣት የማይችሉትን ብር አይጫወቱ። ቁጥሮቹ በእውነት በዘፈቀደ (random) ይወጣሉ።</div>
+  <div class="hint" id="k-foot"></div>
 </section>
 
 <nav class="bottom-nav">
@@ -3625,6 +3627,16 @@ input,select{width:100%;background:var(--panel2);border:1px solid var(--line);pa
 .kn-help h3{margin:0 0 8px;color:#3ddc84}.kn-help table{width:100%;border-collapse:collapse;margin:8px 0}.kn-help td,.kn-help th{border-bottom:1px solid #1f3a2e;padding:3px 4px;text-align:left}
 .kn-help button{margin-top:10px;width:100%;border:0;border-radius:10px;padding:10px;font-weight:900;background:#2f8f5b;color:#fff}
 .bottom-nav .nav-btn{font-size:10px;padding-left:2px;padding-right:2px;min-width:0;white-space:nowrap}
+
+/* v23: a little bolder */
+.k-cell{font-size:14px;font-weight:900}
+.kn-tn{min-width:30px;height:30px;font-size:13px;font-weight:900}
+.kn-ball{font-size:13px;font-weight:900}
+.kn-slot{height:34px;font-size:15px}
+.kn-tk-foot,.kn-sub{font-size:13px}
+.kn-tabs button{font-size:12.5px;font-weight:800}
+.kn-bar .n,.kn-bar .c{font-size:14px;font-weight:900}
+.kn-lang{border:1px solid #3ddc84;background:#0b130f;color:#7dffb0;border-radius:8px;font-size:11px;font-weight:800;padding:2px 7px;margin-left:4px}
 """
 
 APP_JS = r"""(() => {
@@ -3894,6 +3906,7 @@ function render() {
   renderBonusUI();
   const kl = (tab === 'keno' || tab === 'lobby');
   const pbar = document.getElementById('prize-bar'); if (pbar) pbar.style.display = kl ? 'none' : '';
+  const bi = document.querySelector('.brand-info'); if (bi) bi.style.visibility = (tab === 'keno') ? 'hidden' : '';
   if (kl) ['bonus-live', 'bonus-next'].forEach(id => { const e = document.getElementById(id); if (e) e.style.display = 'none'; });
   ['nav-lobby', 'nav-keno'].forEach(id => { const e = document.getElementById(id); if (e) e.style.display = model.keno_visible ? '' : 'none'; });
   const lt = document.getElementById('lobby-keno-test'); if (lt) lt.style.display = model.keno_test ? 'inline-block' : 'none';
@@ -4179,6 +4192,47 @@ document.getElementById('rules-ok').onclick = () => closeRules(true);
 // ===== v22 Keno (Fast-Keno style) =====
 let kstate = null, kpicks = new Set(), kOffset = 0, kBeeped = 0, kWinRound = null, kBusy = false, kGridBuilt = false;
 let kSig = '', kSig2 = '', kSub = 'game', kSortCount = false, kTabData = {}, kTabAt = 0, kLastBig = null, kStakeInit = false;
+
+// ---- language (EN default, AM optional) ----
+const KI = {
+  en: {
+    bal: 'Balance', rid: 'Round', pw: 'Possible win', test: 'TEST', match: 'Match', pays: 'Pays', etb: 'ETB',
+    game: 'GAME', history: 'HISTORY', results: 'RESULTS', stats: 'STATISTICS', leaders: 'LEADERS',
+    all: 'All {0}', my: 'My tickets {0}', nobets: 'No bets in this round yet', me: 'Me', waiting: 'Waiting', bet: 'Bet {0}',
+    nomatch: 'No match', open: 'Betting is open - choose numbers', drawing: 'Drawing numbers...', won: 'You won! +{0} ETB',
+    lost: 'Round over - no match', over: 'Round over - next round starts soon', picked: '{0} picked - max win {1} ETB',
+    pick: 'Choose up to {0} numbers from 1 to 80', maxn: 'Up to {0} numbers only', placed: 'Bet placed', hits: '{0} match',
+    nohist: 'No bets yet', nores: 'No results yet', noleaders: 'No winners today yet', hbet: 'Bet {0}', hround: 'Round #{0}',
+    foot: 'Not for under 21. Play for fun only - never bet money you cannot afford to lose. Numbers are drawn truly at random.',
+    helph: 'How to play', ok: 'OK', quick: 'Quick pick', clear: 'Clear', hcol1: 'Picks', hcol2: 'Match -> multiplier',
+    helpb: 'Choose 1-{0} numbers from 1 to 80, bet {1}-{2} ETB. 20 numbers are drawn at random every round. The more matches, the higher the pay. Max win per ticket {3} ETB. Winnings go to your Win wallet. Up to {4} tickets per round.'
+  },
+  am: {
+    bal: 'ቀሪ ብር', rid: 'ዙር', pw: 'ሊያሸንፉ የሚችሉት', test: 'ሙከራ', match: 'ትክክል', pays: 'ክፍያ', etb: 'ብር',
+    game: '▶ ጨዋታ', history: '🕘 ታሪኬ', results: '✔ ውጤት', stats: '📊 ስታቲስቲክስ', leaders: '🏆 አሸናፊዎች',
+    all: 'ሁሉም {0}', my: 'የኔ ትኬቶች {0}', nobets: 'በዚህ ዙር ገና ውርርድ የለም', me: 'እኔ', waiting: 'በመጠበቅ ላይ', bet: 'ውርርድ {0}',
+    nomatch: 'አልተገጠመም', open: 'ውርርድ ክፍት ነው — ቁጥር ይምረጡ', drawing: 'ቁጥሮች እየወጡ ነው...', won: 'አሸንፈዋል! +{0} ብር',
+    lost: 'ዙሩ አልቋል — በዚህ ዙር አልተገጠመም', over: 'ዙሩ አልቋል — ቀጣዩ በቅርቡ ይጀምራል', picked: '{0} ቁጥር ተመርጧል · ከፍተኛ ክፍያ {1} ብር',
+    pick: 'ከ1 እስከ 80 እስከ {0} ቁጥር ይምረጡ', maxn: 'እስከ {0} ቁጥር ብቻ', placed: 'ተቀምጧል', hits: '{0} ትክክል',
+    nohist: 'ገና ውርርድ አላደረጉም', nores: 'ገና ውጤት የለም', noleaders: 'ዛሬ ገና አሸናፊ የለም', hbet: 'ውርርድ {0}', hround: 'ዙር #{0}',
+    foot: 'ከ21 ዓመት በታች አይፈቀድም። ለመዝናኛ ብቻ ይጫወቱ፤ ማጣት የማይችሉትን ብር አይጫወቱ። ቁጥሮቹ በእውነት በዘፈቀደ (random) ይወጣሉ።',
+    helph: '🎱 ኬኖ እንዴት ይጫወታል', ok: 'ተረዳሁ', quick: 'ራስ-ሰር ምረጥ', clear: 'አጽዳ', hcol1: 'ቁጥር', hcol2: 'ትክክል → እጥፍ',
+    helpb: 'ከ1 እስከ 80 ቁጥሮች ውስጥ 1–{0} ቁጥር ይምረጡ፣ ውርርድ {1}–{2} ብር። በየዙሩ 20 ቁጥር በዘፈቀደ ይወጣል። ብዙ ቁጥር ሲገጥም ክፍያው ይጨምራል። ከፍተኛ ክፍያ በአንድ ትኬት {3} ብር። ሽልማቱ ወደ Win ቦርሳ ይገባል። በአንድ ዙር እስከ {4} ትኬት።'
+  }
+};
+let kLang = 'en';
+try { kLang = localStorage.getItem('kn_lang') === 'am' ? 'am' : 'en'; } catch (e) {}
+const kT = (k, ...a) => { let s = (KI[kLang] && KI[kLang][k] != null) ? KI[kLang][k] : KI.en[k]; a.forEach((v, i) => { s = s.split('{' + i + '}').join(v); }); return s; };
+function kenoApplyLang() {
+  const set = (id, t) => { const e = document.getElementById(id); if (e) e.textContent = t; };
+  set('k-l-bal', kT('bal')); set('k-l-rid', kT('rid')); set('k-l-pw', kT('pw')); set('k-test', kT('test')); set('k-foot', kT('foot'));
+  set('k-lang', kLang === 'en' ? 'አማ' : 'EN');
+  document.querySelectorAll('#k-tabs button').forEach(b => { b.textContent = (kLang === 'en' ? { game: '▶ ', history: '🕘 ', results: '✔ ', stats: '📊 ', leaders: '🏆 ' }[b.dataset.kt] : '') + kT(b.dataset.kt); });
+  const st = document.getElementById('k-stake'); if (st) st.placeholder = kT('etb');
+  const q = document.getElementById('k-quick'); if (q) q.title = kT('quick');
+  const c = document.getElementById('k-clear'); if (c) c.title = kT('clear');
+  kSig = ''; kSig2 = '';
+}
 const kEsc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const kFmt = n => { n = Number(n); return Number.isInteger(n) ? String(n) : n.toFixed(2); };
 const kEl = id => document.getElementById(id);
@@ -4216,18 +4270,18 @@ function kenoBuildGrid() {
 function kenoPick(n) {
   if (!kstate || kstate.phase !== 'betting') return;
   if (kpicks.has(n)) kpicks.delete(n);
-  else if (kpicks.size >= kstate.max_picks) { toast('እስከ ' + kstate.max_picks + ' ቁጥር ብቻ'); return; }
+  else if (kpicks.size >= kstate.max_picks) { toast(kT('maxn', kstate.max_picks)); return; }
   else { kpicks.add(n); beep(660, 0.05, 0.1); }
   kenoRender();
 }
 function kTicketHtml(t, drawn, phase) {
   const nums = t.picks.map(p => '<span class="kn-tn' + (drawn.has(p) ? ' hit' : '') + '">' + p + '</span>').join('');
-  let right = 'በመጠበቅ ላይ…', cls = 'kn-tk' + (t.mine ? ' mine' : '');
+  let right = kT('waiting') + '…', cls = 'kn-tk' + (t.mine ? ' mine' : '');
   if (phase === 'result') {
-    if (t.payout > 0) { cls += ' won'; right = '🎉 <b>' + kFmt(t.payout) + ' ብር</b>'; } else right = 'አልተገጠመም';
+    if (t.payout > 0) { cls += ' won'; right = '🎉 <b>' + kFmt(t.payout) + ' ' + kT('etb') + '</b>'; } else right = kT('nomatch');
   }
-  return '<div class="' + cls + '"><div class="kn-tk-name">' + (t.mine ? '⭐ እኔ' : kEsc(t.name)) + '</div><div class="kn-tk-nums">' + nums +
-    '</div><div class="kn-tk-foot"><span>ውርርድ ' + kFmt(t.stake) + '</span><span>' + right + '</span></div></div>';
+  return '<div class="' + cls + '"><div class="kn-tk-name">' + (t.mine ? '⭐ ' + kT('me') : kEsc(t.name)) + '</div><div class="kn-tk-nums">' + nums +
+    '</div><div class="kn-tk-foot"><span>' + kT('bet', kFmt(t.stake)) + '</span><span>' + right + '</span></div></div>';
 }
 function kenoRender() {
   if (!kstate) return;
@@ -4247,15 +4301,15 @@ function kenoRender() {
   if (s.phase === 'betting') {
     const r = Math.max(0, Math.ceil(s.bet_ends_at - now));
     timer.textContent = mm(r); timer.className = 'kn-timer' + (r <= 10 ? ' low' : '');
-    st.textContent = '🟢 ውርርድ ክፍት ነው — ቁጥር ይምረጡ';
+    st.textContent = '🟢 ' + kT('open');
   } else if (s.phase === 'drawing') {
     timer.textContent = '🎱 ' + rev + ' / ' + s.draw.length; timer.className = 'kn-timer';
-    st.textContent = 'ቁጥሮች እየወጡ ነው...';
+    st.textContent = kT('drawing');
   } else {
     const r = Math.max(0, Math.ceil(s.result_ends_at - now));
     timer.textContent = mm(r); timer.className = 'kn-timer';
-    if (myWon > 0) { st.className = 'kn-status win'; st.textContent = '🎉 አሸንፈዋል! +' + kFmt(myWon) + ' ብር'; }
-    else st.textContent = (s.tickets || []).length ? 'ዙሩ አልቋል — በዚህ ዙር አልተገጠመም' : 'ዙሩ አልቋል — ቀጣዩ በቅርቡ ይጀምራል';
+    if (myWon > 0) { st.className = 'kn-status win'; st.textContent = '🎉 ' + kT('won', kFmt(myWon)); }
+    else st.textContent = (s.tickets || []).length ? kT('lost') : kT('over');
   }
   if (rev > kBeeped) { for (let i = kBeeped; i < rev; i++) beep(380 + i * 25, 0.08, 0.12); kBeeped = rev; }
   if (s.phase === 'result' && kWinRound !== s.round) {
@@ -4266,6 +4320,7 @@ function kenoRender() {
   // stage: possible win (betting) or the drawn balls
   const showDraw = s.phase !== 'betting';
   kEl('k-stage-bet').style.display = showDraw ? 'none' : 'block';
+  kEl('k-bet-area').style.display = showDraw ? 'none' : 'block';
   kEl('k-stage-draw').style.display = showDraw ? 'block' : 'none';
   if (showDraw) {
     const big = rev ? s.draw[rev - 1] : null, be = kEl('k-big');
@@ -4294,13 +4349,13 @@ function kenoRender() {
     const tiers = s.paytable[String(k)] || {};
     const hs = Object.keys(tiers).map(Number).sort((a, b) => a - b);
     const maxMult = hs.length ? Math.max(...hs.map(h => tiers[h])) : 0;
-    kEl('k-pw').textContent = (okStake && k && maxMult) ? kFmt(Math.min(stake * maxMult, s.max_payout)) + ' ብር' : '0';
+    kEl('k-pw').textContent = (okStake && k && maxMult) ? kFmt(Math.min(stake * maxMult, s.max_payout)) + ' ' + kT('etb') : '0';
     kEl('k-ptab').innerHTML = hs.length
-      ? '<div class="lab">ትክክል<br>ክፍያ</div><div class="r">' + hs.map(h => '<span><b>' + h + '</b>x' + tiers[h] + '</span>').join('') + '</div>' : '';
+      ? '<div class="lab">' + kT('match') + '<br>' + kT('pays') + '</div><div class="r">' + hs.map(h => '<span><b>' + h + '</b>x' + tiers[h] + '</span>').join('') + '</div>' : '';
     const sorted = Array.from(kpicks).sort((a, b) => a - b);
     let slots = ''; for (let i = 0; i < s.max_picks; i++) slots += '<div class="kn-slot' + (sorted[i] ? ' f' : '') + '">' + (sorted[i] || '') + '</div>';
     kEl('k-slots').innerHTML = slots;
-    kEl('k-hint').textContent = k ? (k + ' ቁጥር ተመርጧል · ከፍተኛ ክፍያ ' + kFmt(s.max_payout) + ' ብር') : 'ከ1 እስከ 80 እስከ ' + s.max_picks + ' ቁጥር ይምረጡ';
+    kEl('k-hint').textContent = k ? kT('picked', k, kFmt(s.max_payout)) : kT('pick', s.max_picks);
   }
   const betBtn = kEl('k-bet');
   betBtn.disabled = kBusy || s.phase !== 'betting' || k < 1 || !okStake || (s.tickets || []).length >= s.max_tickets;
@@ -4311,10 +4366,10 @@ function kenoRender() {
     kSig = sig;
     const mine = (s.tickets || []).map(t => Object.assign({ mine: true, name: '' }, t));
     const others = (s.all_tickets || []).filter(t => !t.mine);
-    kEl('k-all').textContent = 'ሁሉም ' + s.all_total;
-    kEl('k-my').textContent = 'የኔ ትኬቶች ' + mine.length;
+    kEl('k-all').textContent = kT('all', s.all_total);
+    kEl('k-my').textContent = kT('my', mine.length);
     const list = mine.concat(others);
-    kEl('k-tickets').innerHTML = list.length ? list.map(t => kTicketHtml(t, drawn, s.phase)).join('') : '<div class="kn-sub">በዚህ ዙር ገና ውርርድ የለም</div>';
+    kEl('k-tickets').innerHTML = list.length ? list.map(t => kTicketHtml(t, drawn, s.phase)).join('') : '<div class="kn-sub">' + kT('nobets') + '</div>';
   }
 }
 function kenoRenderTab(name) {
@@ -4322,27 +4377,22 @@ function kenoRenderTab(name) {
   if (!d || !box) return;
   if (name === 'history') {
     box.innerHTML = (d.rows || []).length ? d.rows.map(r => {
-      const res = r.status === 'paid' ? (r.payout > 0 ? '<b style="color:#ffd84d">+' + kFmt(r.payout) + '</b>' : '0') : 'በመጠበቅ ላይ';
+      const res = r.status === 'paid' ? (r.payout > 0 ? '<b style="color:#ffd84d">+' + kFmt(r.payout) + '</b>' : '0') : kT('waiting');
+      const dset = new Set(r.draw || []);
       return '<div class="kn-row"><span class="ok">#' + r.round + '</span><div class="mid"><div class="kn-tk-nums">' +
-        r.picks.map(p => '<span class="kn-tn">' + p + '</span>').join('') + '</div><div class="t">' + kTime(r.at) + ' · ውርርድ ' + kFmt(r.stake) +
-        (r.status === 'paid' ? ' · ' + r.hits + ' ትክክል' : '') + '</div></div><span>' + res + '</span></div>';
-    }).join('') : '<div class="kn-sub">ገና ውርርድ አላደረጉም</div>';
+        r.picks.map(p => '<span class="kn-tn' + (dset.has(p) ? ' hit' : '') + '">' + p + '</span>').join('') + '</div><div class="t">' + kTime(r.at) + ' · ' + kT('bet', kFmt(r.stake)) +
+        (r.status === 'paid' ? ' · ' + kT('hits', r.hits) : '') + '</div></div><span>' + res + '</span></div>';
+    }).join('') : '<div class="kn-sub">' + kT('nohist') + '</div>';
   } else if (name === 'results') {
     box.innerHTML = (d.rows || []).map(r => '<div class="kn-row"><span class="ok">✔</span><div class="mid"><b>#' + r.round + '</b> <span class="t">' + kTime(r.at) +
-      '</span><div class="kn-draw2">' + r.draw.map(n => '<div class="kn-ball">' + n + '</div>').join('') + '</div></div></div>').join('') || '<div class="kn-sub">ገና ውጤት የለም</div>';
+      '</span><div class="kn-draw2">' + r.draw.map(n => '<div class="kn-ball">' + n + '</div>').join('') + '</div></div></div>').join('') || '<div class="kn-sub">' + kT('nores') + '</div>';
   } else if (name === 'stats') {
     const c = d.counts || [], max = Math.max(1, ...c);
-    const ball = (n) => '<div class="it"><div class="kn-ball">' + n + '</div>' + c[n - 1] + 'x</div>';
     let order = []; for (let n = 1; n <= 80; n++) order.push(n);
-    if (kSortCount) order.sort((a, b) => c[b - 1] - c[a - 1] || a - b);
-    box.innerHTML = '<div class="kn-hotcold"><div><div class="lbl">🔴 ብዙ የወጡ</div><div class="rowb">' + (d.hot || []).slice(0, 5).map(ball).join('') +
-      '</div></div><div><div class="lbl">🔵 ያልወጡ</div><div class="rowb">' + (d.cold || []).slice(0, 5).map(ball).join('') + '</div></div></div>' +
-      '<div class="kn-sub"><span>ያለፉት ' + (d.rounds || 0) + ' ዙሮች</span><button type="button" class="kn-sort" id="k-sort">' + (kSortCount ? 'በቁጥር አደራድር' : 'በብዛት አደራድር') + '</button></div>' +
-      order.map(n => '<div class="kn-bar"><span class="n">' + n + '</span><span class="b"><i style="width:' + Math.round(c[n - 1] / max * 100) + '%"></i></span><span class="c">' + c[n - 1] + '</span></div>').join('');
-    const sb = kEl('k-sort'); if (sb) sb.onclick = () => { kSortCount = !kSortCount; kenoRenderTab('stats'); };
+    box.innerHTML = order.map(n => '<div class="kn-bar"><span class="n">' + n + '</span><span class="b"><i style="width:' + Math.round(c[n - 1] / max * 100) + '%"></i></span><span class="c">' + c[n - 1] + '</span></div>').join('');
   } else if (name === 'leaders') {
     box.innerHTML = (d.rows || []).length ? d.rows.map((r, i) => '<div class="kn-row"><span class="ok">' + (i + 1) + '</span><div class="mid"><b>' + kEsc(r.name) +
-      '</b><div class="t">ውርርድ ' + kFmt(r.stake) + ' · ዙር #' + r.round + '</div></div><b style="color:#ffd84d">' + kFmt(r.payout) + ' ብር</b></div>').join('') : '<div class="kn-sub">ዛሬ ገና አሸናፊ የለም</div>';
+      '</b><div class="t">' + kT('hbet', kFmt(r.stake)) + ' · ' + kT('hround', r.round) + '</div></div><b style="color:#ffd84d">' + kFmt(r.payout) + ' ' + kT('etb') + '</b></div>').join('') : '<div class="kn-sub">' + kT('noleaders') + '</div>';
   }
 }
 async function kenoLoadTab(name) {
@@ -4353,15 +4403,16 @@ function kenoShowHelp() {
   if (!kstate) return;
   const s = kstate, pt = s.paytable;
   const o = document.createElement('div'); o.className = 'kn-help';
-  o.innerHTML = '<div><h3>🎱 ኬኖ እንዴት ይጫወታል</h3>ከ1 እስከ 80 ቁጥሮች ውስጥ 1–' + s.max_picks + ' ቁጥር ይምረጡ፣ ውርርድ ' + s.min_bet + '–' + s.max_bet +
-    ' ብር። በየዙሩ 20 ቁጥር በዘፈቀደ ይወጣል። ብዙ ቁጥር ሲገጥም ክፍያው ይጨምራል። ከፍተኛ ክፍያ በአንድ ትኬት ' + kFmt(s.max_payout) +
-    ' ብር። ሽልማቱ ወደ Win ቦርሳ ይገባል። በአንድ ዙር እስከ ' + s.max_tickets + ' ትኬት።<table><tr><th>ቁጥር</th><th>ትክክል → እጥፍ</th></tr>' +
+  o.innerHTML = '<div><h3>' + (kLang === 'en' ? '🎱 ' : '') + kT('helph') + '</h3>' + kT('helpb', s.max_picks, s.min_bet, s.max_bet, kFmt(s.max_payout), s.max_tickets) +
+    '<table><tr><th>' + kT('hcol1') + '</th><th>' + kT('hcol2') + '</th></tr>' +
     Object.keys(pt).map(k => '<tr><td>' + k + '</td><td>' + (Object.keys(pt[k]).map(h => h + '→x' + pt[k][h]).join(' · ') || '—') + '</td></tr>').join('') +
-    '</table><button type="button">ተረዳሁ</button></div>';
+    '</table><button type="button">' + kT('ok') + '</button></div>';
   o.onclick = e => { if (e.target === o || e.target.tagName === 'BUTTON') o.remove(); };
   document.body.appendChild(o);
 }
 kEl('k-help').onclick = kenoShowHelp;
+kEl('k-lang').onclick = () => { kLang = kLang === 'en' ? 'am' : 'en'; try { localStorage.setItem('kn_lang', kLang); } catch (e) {} kenoApplyLang(); Object.keys(kTabData).forEach(n => kenoRenderTab(n)); kenoRender(); };
+kenoApplyLang();
 kEl('k-tabs').onclick = e => {
   const b = e.target.closest('button[data-kt]'); if (!b) return;
   kSub = b.dataset.kt;
@@ -4388,7 +4439,8 @@ kEl('k-bet').onclick = async () => {
   if (kBusy) return; kBusy = true; kenoRender();
   try {
     const d = await api('/api/miniapp/keno/bet', 'POST', { picks: Array.from(kpicks).sort((a, b) => a - b), stake: kStakeVal() });
-    toast(d.message || 'ተቀምጧል');
+    toast(kT('placed'));
+    kpicks.clear(); kSig2 = '';
     await refresh();
   } catch (e) { toast(e.message || 'Error'); }
   kBusy = false;
@@ -5232,9 +5284,12 @@ def api_keno_tab(name):
     with closing(db()) as con:
         if name == "history":
             rows = [{"round": r["round_no"], "picks": json.loads(r["picks"]), "stake": r["stake"], "hits": r["hits"],
-                     "payout": r["payout"], "status": r["status"], "at": r["created_at"]}
-                    for r in con.execute("SELECT * FROM keno_tickets WHERE user_id=? AND status!='refunded' "
-                                         "ORDER BY id DESC LIMIT 40", (uid,)).fetchall()]
+                     "payout": r["payout"], "status": r["status"], "at": r["created_at"],
+                     "draw": (json.loads(r["draw"]) if r["draw"] else [])}
+                    for r in con.execute("SELECT t.*, (SELECT draw FROM keno_rounds x WHERE x.round_no=t.round_no "
+                                         "ORDER BY x.id DESC LIMIT 1) AS draw FROM keno_tickets t "
+                                         "WHERE t.user_id=? AND t.status!='refunded' "
+                                         "ORDER BY t.id DESC LIMIT 40", (uid,)).fetchall()]
             return jsonify({"rows": rows})
         if name == "results":
             rows = [{"round": r["round_no"], "draw": json.loads(r["draw"]), "at": r["created_at"]}
