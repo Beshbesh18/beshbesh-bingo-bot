@@ -391,8 +391,8 @@ def register_phone(user_id, phone):
             result = "saved"
         else:
             con.execute(
-                "UPDATE users SET phone=?, bonus_given=1, credits=credits+? WHERE user_id=?",
-                (phone, setting_con(con, "new_user_bonus"), uid))
+                "UPDATE users SET phone=?, bonus_given=1, bonus_credits=MIN(bonus_credits, credits)+?, credits=credits+? WHERE user_id=?",
+                (phone, setting_con(con, "new_user_bonus"), setting_con(con, "new_user_bonus"), uid))
             result = "bonus"
         con.commit()
         return result
@@ -414,7 +414,7 @@ def pay_referral_on_phone(uid):
         if reward <= 0 or inviter == uid or con.execute("SELECT 1 FROM users WHERE user_id=?", (inviter,)).fetchone() is None:
             con.rollback()
             return None
-        con.execute("UPDATE users SET credits=credits+? WHERE user_id=?", (reward, inviter))
+        con.execute("UPDATE users SET bonus_credits=MIN(bonus_credits, credits)+?, credits=credits+? WHERE user_id=?", (reward, reward, inviter))
         con.execute("UPDATE users SET referral_paid=? WHERE user_id=?", (reward, uid))
         con.commit()
     send_to_chat(inviter, L(inviter,
@@ -451,6 +451,7 @@ SETTING_DEFAULTS = {
     "keno_max_bet": 1000,              # v22: biggest Keno bet (ETB)
     "keno_max_payout": 30000,          # v21: most one Keno ticket can win (ETB)
     "keno_bet_seconds": 60,           # v21: betting time of one Keno round (seconds)
+    "keno_max_tickets": 25,           # v24: most Keno tickets one player may buy in one round
 }
 
 
@@ -2327,7 +2328,7 @@ def approve_deposit(req_id, reviewer_id, via="admin", amount=None, paid_at=None)
             "UPDATE deposit_requests SET status='approved', reviewed_at=CURRENT_TIMESTAMP, reviewed_by=?, "
             "amount=?, bonus=?, credited=?, approved_via=? WHERE id=?",
             (int(reviewer_id), amt, bonus, amt + bonus, via, req_id))
-        con.execute("UPDATE users SET credits=credits+? WHERE user_id=?", (amt + bonus, uid))
+        con.execute("UPDATE users SET bonus_credits=MIN(bonus_credits, credits)+?, credits=credits+? WHERE user_id=?", (bonus, amt + bonus, uid))
         if inc_free:
             con.execute("UPDATE incoming_payments SET used_by_req=? WHERE id=?", (req_id, inc["id"]))
         u = con.execute("SELECT referred_by, referral_paid FROM users WHERE user_id=?", (uid,)).fetchone()
@@ -2336,7 +2337,7 @@ def approve_deposit(req_id, reviewer_id, via="admin", amount=None, paid_at=None)
             reward_now = setting_con(con, "referral_reward")
             if exists and reward_now > 0 and amt >= setting_con(con, "referral_min_deposit"):
                 inviter, ref_reward = int(u["referred_by"]), float(reward_now)
-                con.execute("UPDATE users SET credits=credits+? WHERE user_id=?", (ref_reward, inviter))
+                con.execute("UPDATE users SET bonus_credits=MIN(bonus_credits, credits)+?, credits=credits+? WHERE user_id=?", (ref_reward, ref_reward, inviter))
                 con.execute("UPDATE users SET referral_paid=? WHERE user_id=?", (ref_reward, uid))
         con.commit()
     typed = float(row["amount"])
@@ -2527,7 +2528,7 @@ def redeem_promo(uid, code):
                 return "need_deposit", 0, {"min": need, "have": have}
         con.execute("INSERT INTO promo_uses(code, user_id) VALUES(?,?)", (code, uid))
         con.execute("UPDATE promo_codes SET uses=uses+1 WHERE code=?", (code,))
-        con.execute("UPDATE users SET credits=credits+? WHERE user_id=?", (p["reward"], uid))
+        con.execute("UPDATE users SET bonus_credits=MIN(bonus_credits, credits)+?, credits=credits+? WHERE user_id=?", (p["reward"], p["reward"], uid))
         con.commit()
         return "ok", float(p["reward"]), None
 
@@ -2607,7 +2608,7 @@ def claim_bonus(uid, bid):
             return problem, 0
         con.execute("INSERT INTO claim_bonus_uses(bonus_id, user_id) VALUES(?,?)", (bid, uid))
         con.execute("UPDATE claim_bonuses SET claimed=claimed+1 WHERE id=?", (bid,))
-        con.execute("UPDATE users SET credits=credits+? WHERE user_id=?", (float(b["amount"]), uid))
+        con.execute("UPDATE users SET bonus_credits=MIN(bonus_credits, credits)+?, credits=credits+? WHERE user_id=?", (float(b["amount"]), float(b["amount"]), uid))
         con.commit()
         return "ok", float(b["amount"])
 
@@ -3186,7 +3187,7 @@ INDEX_HTML = r"""<!doctype html>
 <html lang="am"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><meta name="theme-color" content="#06180d"><title>&#x1260;&#x123D; &#x1260;&#x123D; &#x1262;&#x1295;&#x130E;</title><script src="https://telegram.org/js/telegram-web-app.js"></script><link rel="stylesheet" href="/static/style.css"></head>
 <body><main class="app-shell">
 <header class="topbar">
-  <div class="brand-info"><div class="eyebrow">&#x26A1; &#x1260;&#x123D; &#x1260;&#x123D; &#x1262;&#x1295;&#x130E; &#xB7; v23</div><h1 id="round-title">&#x12D9;&#x122D; #1</h1></div>
+  <div class="brand-info"><div class="eyebrow">&#x26A1; &#x1260;&#x123D; &#x1260;&#x123D; &#x1262;&#x1295;&#x130E; &#xB7; v24</div><h1 id="round-title">&#x12D9;&#x122D; #1</h1></div>
   <div class="top-scores">
     <div class="score-box"><span>PLAY</span><strong id="play-bal">0.00</strong></div>
     <div class="score-box win"><span>WIN</span><strong id="win-bal">0.00</strong></div>
@@ -3271,8 +3272,8 @@ INDEX_HTML = r"""<!doctype html>
 
 <section class="keno-section" id="keno-section" style="display:none;">
   <div class="kn-top">
-    <div class="kn-logo"><span class="kn-lg1">KE</span><span class="kn-lg2">NO</span> <em id="k-test" class="test-badge">TEST</em> <button type="button" id="k-lang" class="kn-lang">EN</button></div>
-    <div class="kn-bal"><small id="k-l-bal">Balance</small><b id="k-bal">0.00</b></div>
+    <div class="kn-logo"><span class="kn-lg1">KE</span><span class="kn-lg2">NO</span> <em id="k-test" class="test-badge">TEST</em> <button type="button" id="k-lang" class="kn-lang">EN</button> <button type="button" id="k-dep" class="kn-lang kn-dep">+</button> <button type="button" id="k-menu" class="kn-lang kn-menu">&#9776;</button></div>
+    <div class="kn-bal"><small id="k-l-bal">Balance</small><b id="k-bal">0.00</b><small id="k-bonus" style="display:none"></small></div>
     <div class="kn-rid"><small id="k-l-rid">Round</small><b id="k-round">#1</b></div>
   </div>
   <div class="kn-timer" id="k-timer">00:00</div>
@@ -3284,7 +3285,7 @@ INDEX_HTML = r"""<!doctype html>
       <div class="kn-hint" id="k-hint"></div>
     </div>
     <div id="k-stage-draw" style="display:none">
-      <div class="kn-bigwrap"><div class="kn-big" id="k-big">—</div><div class="kn-cnt" id="k-cnt">0 / 20</div></div>
+      <div class="kn-bigwrap"><div class="kn-win" id="k-win" style="display:none"></div><div class="kn-big" id="k-big">—</div><div class="kn-cnt" id="k-cnt">0 / 20</div></div>
       <div class="kn-balls" id="k-balls"></div>
     </div>
   </div>
@@ -3405,6 +3406,7 @@ ADMIN_HTML = r"""<!doctype html><html lang="am"><head><meta charset="utf-8"><met
 <div class="grid2"><div>ኬኖ ለተጫዋቾች (1 = ክፍት፣ 0 = ዝግ — እርስዎ ሁልጊዜ ማየት ይችላሉ)<input type="number" id="kn-en" step="1" min="0" max="1"></div><div>«ሙከራ» ምልክት (1 = አሳይ፣ 0 = ደብቅ)<input type="number" id="kn-test" step="1" min="0" max="1"></div></div>
 <div class="grid2"><div>ዝቅተኛ ውርርድ (ብር)<input type="number" id="kn-min" step="1" min="1"></div><div>ከፍተኛ ውርርድ (ብር)<input type="number" id="kn-max" step="1" min="1"></div></div>
 <div class="grid2"><div>ከፍተኛ ክፍያ በአንድ ትኬት (ብር)<input type="number" id="kn-mp" step="1" min="1"></div><div>የውርርድ ጊዜ በዙር (ሰከንድ 10-120)<input type="number" id="kn-sec" step="1" min="10" max="120"></div></div>
+<div class="grid2"><div>ከፍተኛ ትኬት በአንድ ተጫዋች በዙር (1-100)<input type="number" id="kn-tk" step="1" min="1" max="100"></div><div></div></div>
 <button id="kn-save" class="primary-btn">💾 አስቀምጥ</button>
 <h3 style="margin:14px 0 4px">📋 የክፍያ ሠንጠረዥ</h3>
 <div class="eth">{"ቁጥር": {"ስንት ሲገጥም": እጥፍ}} — ለምሳሌ "3": {"2": 2, "3": 50} ማለት 3 ቁጥር ሲመረጥ 2 ሲገጥም 2 እጥፍ፣ 3 ሲገጥም 50 እጥፍ። ያልተጻፈ ምንም አይከፍልም።</div>
@@ -3637,6 +3639,33 @@ input,select{width:100%;background:var(--panel2);border:1px solid var(--line);pa
 .kn-tabs button{font-size:12.5px;font-weight:800}
 .kn-bar .n,.kn-bar .c{font-size:14px;font-weight:900}
 .kn-lang{border:1px solid #3ddc84;background:#0b130f;color:#7dffb0;border-radius:8px;font-size:11px;font-weight:800;padding:2px 7px;margin-left:4px}
+
+/* v24 */
+.k-cell,.kn-tn,.kn-ball,.kn-slot,.kn-timer,.kn-bar .n,.kn-bar .c,.kn-big,.kn-cnt,.kn-pw b{font-family:sans-serif-condensed,'Roboto Condensed','Arial Narrow',Arial,sans-serif}
+.k-cell{font-size:17px;font-weight:900;letter-spacing:.2px}
+.kn-tn{min-width:30px;height:30px;font-size:15px;font-weight:900}
+.kn-tn.hit{background:#1faa59;color:#fff;border:1px solid #0b6a35;box-shadow:none}
+.k-cell.hit{background:#1faa59;color:#fff;border-color:#0b6a35;box-shadow:none;animation:none}
+.kn-ball{font-size:14px;font-weight:900}
+.kn-ball.mine{background:#1faa59;border:1.5px solid #0b6a35;box-shadow:none;color:#fff}
+.kn-slot{font-size:17px}
+.kn-draw2 .kn-ball{border-radius:7px;aspect-ratio:auto;height:28px;background:#223a2d;border:1px solid #2f5a46;color:#e6f5ec;font-size:15px;animation:none}
+.kn-draw2 .kn-ball.hit{background:#1faa59;border-color:#0b6a35}
+.kn-bal small#k-bonus{display:block;font-size:9px;color:#9ad6b3;margin-top:1px}
+.kn-win{font-size:34px;font-weight:900;color:#ffe629;text-align:center;line-height:1.1;padding:18px 0;font-family:sans-serif-condensed,'Roboto Condensed',Arial,sans-serif;animation:popb .5s ease}
+.kn-win small{display:block;font-size:14px;color:#fff;font-weight:700}
+.kn-dep{background:#1faa59;color:#fff;border-color:#0b6a35}
+.kn-menu{font-size:15px;padding:0 8px}
+.kn-sortbtn{border:1px solid #2f5a46;background:#0b130f;color:#9ad6b3;border-radius:8px;font-size:12px;font-weight:800;padding:3px 9px}
+.kn-rules h4{margin:10px 0 4px;color:#7dffb0}
+.kn-rules table.mx{width:100%;border-collapse:collapse;font-size:10px}
+.kn-rules table.mx td,.kn-rules table.mx th{border:1px solid #223a2d;padding:2px 1px;text-align:center}
+.kn-rules .rt{display:flex;gap:6px;margin-bottom:8px}.kn-rules .rt button{flex:1}
+.kn-top{flex-wrap:nowrap;gap:4px}
+.kn-logo{display:flex;align-items:center;gap:3px;flex-wrap:nowrap;white-space:nowrap;font-size:22px}
+.kn-lang{font-size:10px;padding:2px 5px;margin-left:0;white-space:nowrap}
+.kn-menu{padding:2px 6px}
+.test-badge{font-size:9px}
 """
 
 APP_JS = r"""(() => {
@@ -3902,7 +3931,7 @@ function render() {
 
   document.getElementById('round-title').textContent = '\u12D9\u122D #' + model.round;
   document.getElementById('prize-amt').textContent = Number(model.prize_payout || 0).toFixed(2);
-  document.getElementById('prize-cards').textContent = (model.taken_cards || []).length ? '\u00B7 ' + (model.taken_cards || []).length + ' \u12AB\u122D\u12F5' : '';
+  document.getElementById('prize-cards').textContent = (model.phase === 'selecting' && (model.taken_cards || []).length) ? '\u00B7 ' + (model.taken_cards || []).length + ' \u12AB\u122D\u12F5' : '';
   renderBonusUI();
   const kl = (tab === 'keno' || tab === 'lobby');
   const pbar = document.getElementById('prize-bar'); if (pbar) pbar.style.display = kl ? 'none' : '';
@@ -4205,6 +4234,12 @@ const KI = {
     nohist: 'No bets yet', nores: 'No results yet', noleaders: 'No winners today yet', hbet: 'Bet {0}', hround: 'Round #{0}',
     foot: 'Not for under 21. Play for fun only - never bet money you cannot afford to lose. Numbers are drawn truly at random.',
     helph: 'How to play', ok: 'OK', quick: 'Quick pick', clear: 'Clear', hcol1: 'Picks', hcol2: 'Match -> multiplier',
+    myt: 'My Ticket', sort: 'Sort', dep: 'Deposit', rules: 'RULES', fair: 'FAIRNESS', youwin: 'YOU WIN', bonusn: 'Bonus {0} (not for Keno)',
+    maxw: 'Max Win - {0} ETB', rhow: 'How to play', rs1: 'Choose a combination of 1-{0} numbers from 1 to 80', rs2: 'Set your bet ({1}-{2} ETB)', rs3: 'Click the BET button before the round timer ends',
+    rdraw: 'Each round lasts one minute. 20 of the 80 numbers are drawn in sequence by a random number generator.', rmx: 'Pay table (number of picks x matches, multiplier of your bet)',
+    rdis: 'Disconnection policy: if you lose connection after your bet was accepted, the round continues as normal and any winnings are paid to your Win wallet.',
+    rnobonus: 'Only real money can be used on Keno. Bonus balance works on Bingo only.',
+    ftxt: 'Every round is drawn by the server with a cryptographic random number generator. Nobody - including the owner - can change the numbers once betting is closed. All drawn numbers are saved in RESULTS.', picks: 'Picks',
     helpb: 'Choose 1-{0} numbers from 1 to 80, bet {1}-{2} ETB. 20 numbers are drawn at random every round. The more matches, the higher the pay. Max win per ticket {3} ETB. Winnings go to your Win wallet. Up to {4} tickets per round.'
   },
   am: {
@@ -4217,6 +4252,12 @@ const KI = {
     nohist: 'ገና ውርርድ አላደረጉም', nores: 'ገና ውጤት የለም', noleaders: 'ዛሬ ገና አሸናፊ የለም', hbet: 'ውርርድ {0}', hround: 'ዙር #{0}',
     foot: 'ከ21 ዓመት በታች አይፈቀድም። ለመዝናኛ ብቻ ይጫወቱ፤ ማጣት የማይችሉትን ብር አይጫወቱ። ቁጥሮቹ በእውነት በዘፈቀደ (random) ይወጣሉ።',
     helph: '🎱 ኬኖ እንዴት ይጫወታል', ok: 'ተረዳሁ', quick: 'ራስ-ሰር ምረጥ', clear: 'አጽዳ', hcol1: 'ቁጥር', hcol2: 'ትክክል → እጥፍ',
+    myt: 'የኔ ትኬት', sort: 'ሶርት', dep: 'ገቢ', rules: 'ሕጎች', fair: 'ፍትሐዊነት', youwin: 'አሸንፈዋል', bonusn: 'ቦነስ {0} (ለኬኖ አይሠራም)',
+    maxw: 'ከፍተኛ ክፍያ - {0} ብር', rhow: 'እንዴት ይጫወታል', rs1: 'ከ1 እስከ 80 ውስጥ 1-{0} ቁጥር ይምረጡ', rs2: 'ውርርድ ያስገቡ ({1}-{2} ብር)', rs3: 'የዙሩ ሰዓት ሳያልቅ BET ይጫኑ',
+    rdraw: 'አንድ ዙር አንድ ደቂቃ ነው። ከ80 ቁጥሮች 20ው በዘፈቀደ ቁጥር አመንጪ በተከታታይ ይወጣሉ።', rmx: 'የክፍያ ሠንጠረዥ (የምርጫ ብዛት × የተገጠሙ፣ የውርርድዎ እጥፍ)',
+    rdis: 'ኔትወርክ ቢቋረጥ: ውርርድዎ ከተቀበለ በኋላ ከተቋረጠ ዙሩ በመደበኛ ይቀጥላል፣ ሽልማቱም ወደ Win ቦርሳዎ ይገባል።',
+    rnobonus: 'ኬኖ ላይ እውነተኛ ብር ብቻ ይሠራል። ቦነስ ለቢንጎ ብቻ ነው።',
+    ftxt: 'እያንዳንዱ ዙር በሰርቨር በሚስጥራዊ የዘፈቀደ ቁጥር አመንጪ ይወጣል። ውርርድ ከተዘጋ በኋላ ማንም (ባለቤቱም ጭምር) ቁጥሮቹን መቀየር አይችልም። ሁሉም የወጡ ቁጥሮች በውጤት ትር ይቀመጣሉ።', picks: 'ምርጫ',
     helpb: 'ከ1 እስከ 80 ቁጥሮች ውስጥ 1–{0} ቁጥር ይምረጡ፣ ውርርድ {1}–{2} ብር። በየዙሩ 20 ቁጥር በዘፈቀደ ይወጣል። ብዙ ቁጥር ሲገጥም ክፍያው ይጨምራል። ከፍተኛ ክፍያ በአንድ ትኬት {3} ብር። ሽልማቱ ወደ Win ቦርሳ ይገባል። በአንድ ዙር እስከ {4} ትኬት።'
   }
 };
@@ -4226,7 +4267,7 @@ const kT = (k, ...a) => { let s = (KI[kLang] && KI[kLang][k] != null) ? KI[kLang
 function kenoApplyLang() {
   const set = (id, t) => { const e = document.getElementById(id); if (e) e.textContent = t; };
   set('k-l-bal', kT('bal')); set('k-l-rid', kT('rid')); set('k-l-pw', kT('pw')); set('k-test', kT('test')); set('k-foot', kT('foot'));
-  set('k-lang', kLang === 'en' ? 'አማ' : 'EN');
+  set('k-lang', kLang === 'en' ? 'አማ' : 'EN'); set('k-dep', '+ ' + kT('dep'));
   document.querySelectorAll('#k-tabs button').forEach(b => { b.textContent = (kLang === 'en' ? { game: '▶ ', history: '🕘 ', results: '✔ ', stats: '📊 ', leaders: '🏆 ' }[b.dataset.kt] : '') + kT(b.dataset.kt); });
   const st = document.getElementById('k-stake'); if (st) st.placeholder = kT('etb');
   const q = document.getElementById('k-quick'); if (q) q.title = kT('quick');
@@ -4280,7 +4321,7 @@ function kTicketHtml(t, drawn, phase) {
   if (phase === 'result') {
     if (t.payout > 0) { cls += ' won'; right = '🎉 <b>' + kFmt(t.payout) + ' ' + kT('etb') + '</b>'; } else right = kT('nomatch');
   }
-  return '<div class="' + cls + '"><div class="kn-tk-name">' + (t.mine ? '⭐ ' + kT('me') : kEsc(t.name)) + '</div><div class="kn-tk-nums">' + nums +
+  return '<div class="' + cls + '"><div class="kn-tk-name">' + (t.mine ? (t.no ? t.no + ' ' : '') + kT('myt') : kEsc(t.name)) + '</div><div class="kn-tk-nums">' + nums +
     '</div><div class="kn-tk-foot"><span>' + kT('bet', kFmt(t.stake)) + '</span><span>' + right + '</span></div></div>';
 }
 function kenoRender() {
@@ -4293,7 +4334,8 @@ function kenoRender() {
   const mm = x => String(Math.floor(x / 60)).padStart(2, '0') + ':' + String(x % 60).padStart(2, '0');
   const myWon = (s.tickets || []).reduce((a, t) => a + (t.payout || 0), 0);
 
-  kEl('k-bal').textContent = (Number(s.credits) + Number(s.win_credits)).toFixed(2);
+  kEl('k-bal').textContent = Number(s.keno_balance).toFixed(2);
+  const bnEl = kEl('k-bonus'); if (Number(s.bonus) > 0) { bnEl.style.display = 'block'; bnEl.textContent = kT('bonusn', kFmt(s.bonus)); } else bnEl.style.display = 'none';
   kEl('k-round').textContent = '#' + s.round;
   kEl('k-test').style.display = s.test ? 'inline-block' : 'none';
   const timer = kEl('k-timer'), st = kEl('k-status');
@@ -4327,6 +4369,9 @@ function kenoRender() {
     be.textContent = big === null ? '—' : big;
     if (big !== kLastBig) { kLastBig = big; be.classList.remove('pop'); void be.offsetWidth; be.classList.add('pop'); }
     kEl('k-cnt').textContent = rev + ' / ' + s.draw.length;
+    const wn = kEl('k-win'), showWin = s.phase === 'result' && myWon > 0;
+    wn.style.display = showWin ? 'block' : 'none'; be.style.display = showWin ? 'none' : '';
+    if (showWin) wn.innerHTML = kT('youwin') + '<small>+' + kFmt(myWon) + ' ' + kT('etb') + '</small>';
     kEl('k-balls').innerHTML = s.draw.slice(0, rev).map(n => '<div class="kn-ball' + (mineSet.has(n) ? ' mine' : '') + '">' + n + '</div>').join('');
   }
 
@@ -4364,7 +4409,7 @@ function kenoRender() {
   const sig = s.round + '|' + s.phase + '|' + rev + '|' + s.all_total + '|' + (s.tickets || []).length + '|' + ((s.all_tickets[0] || {}).id || 0);
   if (sig !== kSig) {
     kSig = sig;
-    const mine = (s.tickets || []).map(t => Object.assign({ mine: true, name: '' }, t));
+    const mine = (s.tickets || []).map((t, i) => Object.assign({ mine: true, name: '', no: i + 1 }, t)).reverse();
     const others = (s.all_tickets || []).filter(t => !t.mine);
     kEl('k-all').textContent = kT('all', s.all_total);
     kEl('k-my').textContent = kT('my', mine.length);
@@ -4389,7 +4434,9 @@ function kenoRenderTab(name) {
   } else if (name === 'stats') {
     const c = d.counts || [], max = Math.max(1, ...c);
     let order = []; for (let n = 1; n <= 80; n++) order.push(n);
-    box.innerHTML = order.map(n => '<div class="kn-bar"><span class="n">' + n + '</span><span class="b"><i style="width:' + Math.round(c[n - 1] / max * 100) + '%"></i></span><span class="c">' + c[n - 1] + '</span></div>').join('');
+    if (kSortCount) order.sort((a, b) => c[b - 1] - c[a - 1] || a - b);
+    box.innerHTML = '<div class="kn-sub"><span></span><button type="button" class="kn-sortbtn" id="k-sort">' + kT('sort') + ' ' + (kSortCount ? '↓' : '1-80') + '</button></div>' + order.map(n => '<div class="kn-bar"><span class="n">' + n + '</span><span class="b"><i style="width:' + Math.round(c[n - 1] / max * 100) + '%"></i></span><span class="c">' + c[n - 1] + '</span></div>').join('');
+    const sb = kEl('k-sort'); if (sb) sb.onclick = () => { kSortCount = !kSortCount; kenoRenderTab('stats'); };
   } else if (name === 'leaders') {
     box.innerHTML = (d.rows || []).length ? d.rows.map((r, i) => '<div class="kn-row"><span class="ok">' + (i + 1) + '</span><div class="mid"><b>' + kEsc(r.name) +
       '</b><div class="t">' + kT('hbet', kFmt(r.stake)) + ' · ' + kT('hround', r.round) + '</div></div><b style="color:#ffd84d">' + kFmt(r.payout) + ' ' + kT('etb') + '</b></div>').join('') : '<div class="kn-sub">' + kT('noleaders') + '</div>';
@@ -4399,18 +4446,41 @@ async function kenoLoadTab(name) {
   if (name === 'game') return;
   try { kTabData[name] = await api('/api/miniapp/keno/tab/' + name); kenoRenderTab(name); } catch (e) {}
 }
-function kenoShowHelp() {
+function kenoShowHelp(tabName) {
   if (!kstate) return;
   const s = kstate, pt = s.paytable;
   const o = document.createElement('div'); o.className = 'kn-help';
-  o.innerHTML = '<div><h3>' + (kLang === 'en' ? '🎱 ' : '') + kT('helph') + '</h3>' + kT('helpb', s.max_picks, s.min_bet, s.max_bet, kFmt(s.max_payout), s.max_tickets) +
-    '<table><tr><th>' + kT('hcol1') + '</th><th>' + kT('hcol2') + '</th></tr>' +
-    Object.keys(pt).map(k => '<tr><td>' + k + '</td><td>' + (Object.keys(pt[k]).map(h => h + '→x' + pt[k][h]).join(' · ') || '—') + '</td></tr>').join('') +
-    '</table><button type="button">' + kT('ok') + '</button></div>';
-  o.onclick = e => { if (e.target === o || e.target.tagName === 'BUTTON') o.remove(); };
+  const rulesHtml = () => {
+    let mx = '<table class="mx"><tr><th>' + kT('picks') + '</th>';
+    for (let h = 0; h <= 10; h++) mx += '<th>' + h + '</th>';
+    mx += '</tr>';
+    for (let k = 1; k <= s.max_picks; k++) {
+      mx += '<tr><td><b>' + k + '</b></td>';
+      for (let h = 0; h <= 10; h++) { const v = (pt[String(k)] || {})[String(h)]; mx += '<td>' + (v ? 'x' + v : '') + '</td>'; }
+      mx += '</tr>';
+    }
+    mx += '</table>';
+    return '<b>' + kT('maxw', kFmt(s.max_payout)) + '</b><h4>' + kT('rhow') + '</h4>' +
+      '<p>' + kT('rdraw') + '</p><ul><li>' + kT('rs1', s.max_picks) + '</li><li>' + kT('rs2', s.max_picks, s.min_bet, s.max_bet) + '</li><li>' + kT('rs3') + '</li></ul>' +
+      '<p>' + kT('helpb', s.max_picks, s.min_bet, s.max_bet, kFmt(s.max_payout), s.max_tickets) + '</p><p>' + kT('rnobonus') + '</p>' +
+      '<h4>' + kT('rmx') + '</h4>' + mx + '<p>' + kT('rdis') + '</p>';
+  };
+  const draw = which => {
+    o.innerHTML = '<div class="kn-rules"><div class="rt"><button type="button" data-w="rules"' + (which === 'rules' ? ' style="background:#1faa59;color:#fff"' : '') + '>' + kT('rules') +
+      '</button><button type="button" data-w="fair"' + (which === 'fair' ? ' style="background:#1faa59;color:#fff"' : '') + '>' + kT('fair') + '</button></div>' +
+      (which === 'rules' ? rulesHtml() : '<p>' + kT('ftxt') + '</p>') + '<button type="button" data-w="close">' + kT('ok') + '</button></div>';
+  };
+  draw(tabName === 'fair' ? 'fair' : 'rules');
+  o.onclick = e => {
+    if (e.target === o) { o.remove(); return; }
+    const w = e.target.dataset && e.target.dataset.w;
+    if (w === 'close') o.remove(); else if (w) draw(w);
+  };
   document.body.appendChild(o);
 }
-kEl('k-help').onclick = kenoShowHelp;
+kEl('k-help').onclick = () => kenoShowHelp('rules');
+kEl('k-menu').onclick = () => kenoShowHelp('rules');
+kEl('k-dep').onclick = () => switchTab('wallet');
 kEl('k-lang').onclick = () => { kLang = kLang === 'en' ? 'am' : 'en'; try { localStorage.setItem('kn_lang', kLang); } catch (e) {} kenoApplyLang(); Object.keys(kTabData).forEach(n => kenoRenderTab(n)); kenoRender(); };
 kenoApplyLang();
 kEl('k-tabs').onclick = e => {
@@ -4425,7 +4495,7 @@ const kStakeVal = () => parseInt(kEl('k-stake').value, 10) || 0;
 kEl('k-minus').onclick = () => { if (!kstate) return; const v = kStakeVal(); kEl('k-stake').value = Math.max(kstate.min_bet, v - kStep(v - 1)); kenoRender(); };
 kEl('k-plus').onclick = () => { if (!kstate) return; const v = kStakeVal(); kEl('k-stake').value = Math.min(kstate.max_bet, Math.max(kstate.min_bet, v + kStep(v))); kenoRender(); };
 kEl('k-x2').onclick = () => { if (!kstate) return; kEl('k-stake').value = Math.min(kstate.max_bet, Math.max(kstate.min_bet, kStakeVal() * 2)); kenoRender(); };
-kEl('k-max').onclick = () => { if (!kstate) return; kEl('k-stake').value = Math.max(kstate.min_bet, Math.min(kstate.max_bet, Math.floor(Number(kstate.credits) + Number(kstate.win_credits)))); kenoRender(); };
+kEl('k-max').onclick = () => { if (!kstate) return; kEl('k-stake').value = Math.max(kstate.min_bet, Math.min(kstate.max_bet, Math.floor(Number(kstate.keno_balance)))); kenoRender(); };
 kEl('k-quick').onclick = () => {
   if (!kstate || kstate.phase !== 'betting') return;
   const want = kpicks.size || 5;
@@ -4835,7 +4905,7 @@ async function loadKeno() {
     const d = await r.json(), s = d.settings;
     const set = (id, v) => { const e = document.getElementById(id); if (e && document.activeElement !== e) e.value = v; };
     set('kn-en', s.keno_enabled); set('kn-test', s.keno_test_label); set('kn-min', s.keno_min_bet);
-    set('kn-max', s.keno_max_bet); set('kn-mp', s.keno_max_payout); set('kn-sec', s.keno_bet_seconds);
+    set('kn-max', s.keno_max_bet); set('kn-mp', s.keno_max_payout); set('kn-sec', s.keno_bet_seconds); set('kn-tk', s.keno_max_tickets);
     const line = (t, a) => `${t}: ትኬት <b>${a.tickets}</b> · ተጫዋች <b>${a.players}</b> · ውርርድ <b>${birr(a.stake)}</b> · ክፍያ <b>${birr(a.payout)}</b> · የእርስዎ ድርሻ <b>${birr(a.stake - a.payout)}</b> ብር`;
     document.getElementById('kn-stats').innerHTML =
       `<p>${line('ዛሬ', d.today)}</p><p>${line('ጠቅላላ', d.total)}</p>` +
@@ -4849,7 +4919,7 @@ async function loadKeno() {
 document.getElementById('kn-save').onclick = async () => {
   const v = id => Number(document.getElementById(id).value || 0);
   const ok = await postJson('/api/admin/setting', {keno_enabled: v('kn-en'), keno_test_label: v('kn-test'), keno_min_bet: v('kn-min'),
-    keno_max_bet: v('kn-max'), keno_max_payout: v('kn-mp'), keno_bet_seconds: v('kn-sec')});
+    keno_max_bet: v('kn-max'), keno_max_payout: v('kn-mp'), keno_bet_seconds: v('kn-sec'), keno_max_tickets: v('kn-tk')});
   if (ok) { alert('ተቀምጧል ✅'); loadKeno(); }
 };
 document.getElementById('kn-pt').oninput = () => { document.getElementById('kn-pt').dataset.dirty = '1'; };
@@ -4878,7 +4948,7 @@ KENO_DRAWN = 20           # numbers drawn each round
 KENO_MAX_PICKS = 10       # a player picks 1..10 numbers
 KENO_REVEAL_GAP = 1.0     # seconds between two drawn numbers
 KENO_RESULT_SECONDS = 8   # how long the result stays before the next round opens
-KENO_MAX_TICKETS = 5      # most tickets one player may buy in one round
+KENO_MAX_TICKETS = 25     # default; the owner changes it (keno_max_tickets setting, /keno tickets N)
 # picks -> {hits: multiplier of the stake}. Hits that are not listed pay nothing.
 # 1-6, 9 and 10 picks follow the reference game (Fast Keno); 7 and 8 picks were not visible in the
 # reference video, so they are set to about the same return (89%). The owner can edit the whole table
@@ -4937,6 +5007,11 @@ def keno_init_tables():
         );
         """)
         con.commit()
+        try:   # v24: the part of the Play wallet that came from bonuses (cannot be used on Keno)
+            con.execute("ALTER TABLE users ADD COLUMN bonus_credits REAL NOT NULL DEFAULT 0")
+            con.commit()
+        except Exception:
+            pass
 
 
 def keno_parse_paytable(data):
@@ -4976,7 +5051,8 @@ def keno_paytable_json():
 
 
 def keno_mask(first_name, username, uid):
-    n = (first_name or username or "").strip() or str(uid)
+    """v24: every player is shown by a masked ID (first digit + *** + last digit), never by the Telegram name."""
+    n = str(int(uid))
     return n[0] + "***" + (n[-1] if len(n) > 1 else "")
 
 
@@ -4995,6 +5071,7 @@ def keno_cfg():
             "max_bet": max_bet,
             "max_payout": max(1.0, float(setting_con(con, "keno_max_payout"))),
             "bet_seconds": min(120, max(10, int(setting_con(con, "keno_bet_seconds")))),
+            "max_tickets": min(100, max(1, int(setting_con(con, "keno_max_tickets")))),
         }
     _keno_cfg_cache["v"] = v
     _keno_cfg_cache["t"] = now
@@ -5083,17 +5160,21 @@ def keno_place_bet(uid, picks, stake):
         with closing(db()) as con:
             con.execute("BEGIN IMMEDIATE")
             n = con.execute("SELECT COUNT(*) FROM keno_tickets WHERE round_no=? AND user_id=?", (rno, uid)).fetchone()[0]
-            if n >= KENO_MAX_TICKETS:
+            if n >= cfg["max_tickets"]:
                 con.rollback()
-                return False, "በአንድ ዙር እስከ %d ትኬት ብቻ ይቻላል" % KENO_MAX_TICKETS
+                return False, "በአንድ ዙር እስከ %d ትኬት ብቻ ይቻላል" % cfg["max_tickets"]
             wallet = "credits"
-            cur = con.execute("UPDATE users SET credits=credits-? WHERE user_id=? AND credits>=?", (stake, uid, stake))
+            # v24: bonus money (users.bonus_credits) stays out of Keno - only the real part of the Play wallet is used
+            cur = con.execute("UPDATE users SET credits=credits-? WHERE user_id=? AND credits-bonus_credits>=?", (stake, uid, stake))
             if not cur.rowcount:
                 wallet = "win_credits"
                 cur = con.execute("UPDATE users SET win_credits=win_credits-? WHERE user_id=? AND win_credits>=?",
                                   (stake, uid, stake))
                 if not cur.rowcount:
+                    row = con.execute("SELECT credits, win_credits FROM users WHERE user_id=?", (uid,)).fetchone()
                     con.rollback()
+                    if row and float(row["credits"]) + float(row["win_credits"]) >= stake:
+                        return False, "Bonus balance cannot be used on Keno · ቦነስ ሒሳብ በኬኖ ላይ አይሠራም"
                     return False, "በቂ ብር የለዎትም"
             con.execute("INSERT INTO keno_tickets(round_no, user_id, picks, stake, wallet) VALUES(?,?,?,?,?)",
                         (rno, uid, json.dumps(picks), float(stake), wallet))
@@ -5226,8 +5307,8 @@ def keno_stats():
         for n in json.loads(r["draw"]):
             counts[n] += 1
     nums = list(range(1, KENO_POOL + 1))
-    hot = sorted(nums, key=lambda n: (-counts[n], n))[:10]
-    cold = sorted(nums, key=lambda n: (counts[n], n))[:10]
+    hot = sorted(nums, key=lambda n: (-counts[n], n))[:5]
+    cold = sorted(nums, key=lambda n: (counts[n], n))[:5]
     data = {"rounds": len(rows), "counts": counts[1:], "hot": hot, "cold": cold}
     _keno_stats_cache.update(key=key, data=data)
     return data
@@ -5253,7 +5334,10 @@ def api_keno_state():
                  "payout": r["payout"], "status": r["status"]}
                 for r in con.execute("SELECT * FROM keno_tickets WHERE round_no=? AND user_id=? AND status!='refunded' ORDER BY id",
                                      (st["round"], uid)).fetchall()]
-        row = con.execute("SELECT credits, win_credits FROM users WHERE user_id=?", (uid,)).fetchone()
+        row = con.execute("SELECT credits, win_credits, bonus_credits FROM users WHERE user_id=?", (uid,)).fetchone()
+    cr = float(row["credits"]) if row else 0.0
+    wc = float(row["win_credits"]) if row else 0.0
+    bn = min(float(row["bonus_credits"] or 0) if row else 0.0, cr)
     return jsonify({
         "server_time": time.time(), "round": st["round"], "phase": st["phase"],
         "bet_ends_at": st["bet_ends_at"], "result_ends_at": st["result_ends_at"],
@@ -5264,10 +5348,10 @@ def api_keno_state():
         "last_draw": recent[0] if recent else None,
         "hot": stats["hot"], "cold": stats["cold"],
         "min_bet": cfg["min_bet"], "max_bet": cfg["max_bet"], "max_payout": cfg["max_payout"],
-        "max_picks": KENO_MAX_PICKS, "max_tickets": KENO_MAX_TICKETS, "pool": KENO_POOL, "drawn": KENO_DRAWN,
+        "max_picks": KENO_MAX_PICKS, "max_tickets": cfg["max_tickets"], "pool": KENO_POOL, "drawn": KENO_DRAWN,
         "test": bool(cfg["test"]),
         "paytable": keno_paytable_json(),
-        "credits": row["credits"] if row else 0.0, "win_credits": row["win_credits"] if row else 0.0,
+        "credits": cr, "win_credits": wc, "bonus": round(bn, 2), "keno_balance": round(cr - bn + wc, 2),
     })
 
 
@@ -5389,6 +5473,12 @@ async def keno_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         elif args[:2] in (["test", "on"], ["test", "off"]):
             await loop.run_in_executor(None, set_setting, "keno_test_label", 1 if args[1] == "on" else 0)
             msg = "✅ የ«ሙከራ» ምልክት %s።\n\n" % ("በርቷል" if args[1] == "on" else "ጠፍቷል")
+        elif args[:1] == ["tickets"] and len(args) >= 2:
+            n = int(args[1])
+            if not (1 <= n <= 100):
+                raise ValueError("tickets")
+            await loop.run_in_executor(None, set_setting, "keno_max_tickets", n)
+            msg = "✅ በአንድ ዙር እስከ %d ትኬት።\n\n" % n
         elif args[:1] == ["bet"] and len(args) >= 3:
             lo, hi = int(args[1]), int(args[2])
             if lo < 1 or hi < lo:
@@ -5401,10 +5491,10 @@ async def keno_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     keno_cfg_reset()
     c = keno_cfg()
     await update.effective_message.reply_text(
-        msg + "🎰 ኬኖ: %s\n🧪 «ሙከራ» ምልክት: %s\n💵 ውርርድ: %d - %d ብር\n🏆 ከፍተኛ ክፍያ: %s ብር\n\n"
-              "/keno on · /keno off\n/keno test on · /keno test off\n/keno bet 5 100"
+        msg + "🎰 ኬኖ: %s\n🧪 «ሙከራ» ምልክት: %s\n💵 ውርርድ: %d - %d ብር\n🏆 ከፍተኛ ክፍያ: %s ብር\n🎫 ትኬት በዙር: እስከ %d\n\n"
+              "/keno on · /keno off\n/keno test on · /keno test off\n/keno bet 5 100\n/keno tickets 25"
         % ("ክፍት" if c["enabled"] else "ዝግ", "አለ" if c["test"] else "የለም", c["min_bet"], c["max_bet"],
-           money(c["max_payout"])))
+           money(c["max_payout"]), c["max_tickets"]))
 
 
 bot_application.add_handler(CommandHandler("keno", keno_command))
