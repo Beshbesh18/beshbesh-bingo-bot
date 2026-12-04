@@ -1046,6 +1046,9 @@ def call_next_number():
 
     if human_pct <= 0.0 and not game_state.get("bonus_round"):
         _ensure_bot_cards_for_zero_human()
+    elif 0.0 < human_pct < 100.0 and not game_state.get("bonus_round") and "round_favors_human" not in game_state:
+        # ሰው ብቻ ከገባ ቦት እንዲኖር አንድ የቦት ካርድ ይጨመራል፣ ያለዚያ መቶኛው (ለምሳሌ 50%) አይሰራም
+        _ensure_bot_cards_for_zero_human()
 
     if "round_favors_human" not in game_state:
         has_human = any(not is_bot_uid(u) and c for u, c in game_state["player_cards"].items())
@@ -1122,6 +1125,7 @@ def call_next_number():
                     bot_advance_nums.extend(miss)
 
     num = None
+    non_human_closing = [n for n in remaining if n not in human_closing_nums]
     if favors_human:
         safe_for_human = [n for n in remaining if n not in bot_closing_nums] or remaining
         h_close_safe = [n for n in human_closing_nums if n in safe_for_human]
@@ -1142,7 +1146,6 @@ def call_next_number():
                 num = random.choice(safe_for_human)
     else:
         # Strictly forbid any number that would give a human BINGO
-        non_human_closing = [n for n in remaining if n not in human_closing_nums]
         safe_for_bot = non_human_closing if non_human_closing else remaining
         # Also avoid advancing a human from 2-away to 1-away whenever possible
         extra_safe = [n for n in safe_for_bot if n not in human_near_nums] or safe_for_bot
