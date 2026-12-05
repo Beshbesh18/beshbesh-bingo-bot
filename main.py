@@ -452,6 +452,17 @@ SETTING_DEFAULTS = {
     "keno_max_payout": 30000,          # v21: most one Keno ticket can win (ETB)
     "keno_bet_seconds": 60,           # v21: betting time of one Keno round (seconds)
     "keno_max_tickets": 25,           # v24: most Keno tickets one player may buy in one round
+    "chicken_enabled": 0,             # v25: 1 = Chicken Road is open for the players (the owner can always test it)
+    "chicken_test_label": 1,
+    "chicken_min_bet": 2,
+    "chicken_max_bet": 1000,
+    "chicken_max_payout": 30000,
+    "jet_enabled": 0,                 # v25: 1 = Sky Jet is open for the players
+    "jet_test_label": 1,
+    "jet_min_bet": 2,
+    "jet_max_bet": 1000,
+    "jet_max_payout": 30000,
+    "jet_wait_seconds": 8,            # v25: betting time of one Sky Jet round
 }
 
 
@@ -3190,7 +3201,7 @@ INDEX_HTML = r"""<!doctype html>
 <html lang="am"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><meta name="theme-color" content="#06180d"><title>&#x1260;&#x123D; &#x1260;&#x123D; &#x1262;&#x1295;&#x130E;</title><script src="https://telegram.org/js/telegram-web-app.js"></script><link rel="stylesheet" href="/static/style.css"></head>
 <body><main class="app-shell">
 <header class="topbar">
-  <div class="brand-info"><div class="eyebrow">&#x26A1; &#x1260;&#x123D; &#x1260;&#x123D; &#x1262;&#x1295;&#x130E; &#xB7; v24</div><h1 id="round-title">&#x12D9;&#x122D; #1</h1></div>
+  <div class="brand-info"><div class="eyebrow">&#x26A1; &#x1260;&#x123D; &#x1260;&#x123D; &#x1262;&#x1295;&#x130E; &#xB7; v25</div><h1 id="round-title">&#x12D9;&#x122D; #1</h1></div>
   <div class="top-scores">
     <div class="score-box"><span>PLAY</span><strong id="play-bal">0.00</strong></div>
     <div class="score-box win"><span>WIN</span><strong id="win-bal">0.00</strong></div>
@@ -3271,6 +3282,8 @@ INDEX_HTML = r"""<!doctype html>
   <h2 class="lobby-title">🎮 ጨዋታ ይምረጡ</h2>
   <button class="lobby-card l-bingo" onclick="switchTab('bingo')"><span class="lc-ico">🎯</span><span class="lc-txt"><b>ቢንጎ</b><i id="lobby-bingo-sub">1-75 · ካርድ ይምረጡ</i></span><span class="lc-go">▶</span></button>
   <button class="lobby-card l-keno" onclick="switchTab('keno')"><span class="lc-ico">🎱</span><span class="lc-txt"><b>ኬኖ <em id="lobby-keno-test" class="test-badge">ሙከራ</em></b><i>ከ80 ቁጥር ይምረጡ · 20 ይወጣል · በየደቂቃው አዲስ ዙር</i></span><span class="lc-go">▶</span></button>
+  <button class="lobby-card l-chicken" id="lobby-chicken" style="display:none" onclick="switchTab('chicken')"><span class="lc-ico">🐔</span><span class="lc-txt"><b>Chicken Road <em id="lobby-chicken-test" class="test-badge">ሙከራ</em></b><i>መንገዱን ይሻገሩ · ማባዣው ይጨምራል · መቼ እንደሚያወጡ ይወስኑ</i></span><span class="lc-go">▶</span></button>
+  <button class="lobby-card l-jet" id="lobby-jet" style="display:none" onclick="switchTab('jet')"><span class="lc-ico">✈️</span><span class="lc-txt"><b>Sky Jet <em id="lobby-jet-test" class="test-badge">ሙከራ</em></b><i>ጄቱ ከመውደቁ በፊት ብርዎን ያውጡ · በየ ደቂቃው አዲስ ዙር</i></span><span class="lc-go">▶</span></button>
 </section>
 
 <section class="keno-section" id="keno-section" style="display:none;">
@@ -3315,6 +3328,37 @@ INDEX_HTML = r"""<!doctype html>
   <div id="kt-stats" class="kt-pane" style="display:none"></div>
   <div id="kt-leaders" class="kt-pane" style="display:none"></div>
   <div class="hint" id="k-foot"></div>
+</section>
+
+
+<section class="ar-section" id="chicken-section" style="display:none;">
+  <div class="ar-top"><button type="button" class="ar-back" onclick="switchTab('lobby')">&#8592;</button><span class="ar-title">🐔 Chicken Road <em id="ch-test" class="test-badge">ሙከራ</em></span><div class="ar-bal"><small>ሂሳብ</small><b id="ch-bal">0.00</b></div></div>
+  <div class="ar-feed" id="ch-feed"></div>
+  <div class="ch-road" id="ch-road"><div class="ch-lanes" id="ch-lanes"></div><div class="ch-hen" id="ch-hen">🐔</div></div>
+  <div class="ar-msg" id="ch-msg"></div>
+  <div id="ch-setup">
+    <div class="ar-bet"><button type="button" id="ch-min">MIN</button><input id="ch-stake" type="number" inputmode="numeric" value="2"><button type="button" id="ch-max">MAX</button></div>
+    <div class="ar-pre"><button type="button" data-v="2">2</button><button type="button" data-v="10">10</button><button type="button" data-v="50">50</button><button type="button" data-v="100">100</button></div>
+    <select class="ar-sel" id="ch-diff"><option value="easy">Easy · ቀላል</option><option value="medium" selected>Medium · መካከለኛ</option><option value="hard">Hard · ከባድ</option><option value="hardcore">Hardcore · በጣም ከባድ</option></select>
+    <button type="button" class="ar-main ar-go" id="ch-play">ተጫወት</button>
+  </div>
+  <div id="ch-live" style="display:none"><div class="ar-btns"><button type="button" class="ar-co" id="ch-cash">CASH OUT</button><button type="button" class="ar-go" id="ch-go">GO</button></div></div>
+  <div class="hint" id="ch-foot"></div>
+</section>
+
+<section class="ar-section" id="jet-section" style="display:none;">
+  <div class="ar-top"><button type="button" class="ar-back" onclick="switchTab('lobby')">&#8592;</button><span class="ar-title">✈️ Sky Jet <em id="jt-test" class="test-badge">ሙከራ</em></span><div class="ar-bal"><small>ሂሳብ</small><b id="jt-bal">0.00</b></div></div>
+  <div class="jt-hist" id="jt-hist"></div>
+  <div class="jt-sky"><canvas id="jt-cv"></canvas><div class="jt-x" id="jt-x">1.00x</div></div>
+  <div class="ar-msg" id="jt-msg"></div>
+  <div id="jt-ctl">
+    <div class="ar-bet"><button type="button" id="jt-min">MIN</button><input id="jt-stake" type="number" inputmode="numeric" value="2"><button type="button" id="jt-max">MAX</button></div>
+    <div class="ar-pre"><button type="button" data-v="2">2</button><button type="button" data-v="10">10</button><button type="button" data-v="50">50</button><button type="button" data-v="100">100</button></div>
+    <div class="jt-auto">Auto Cash Out (x): <input id="jt-auto" type="number" step="0.01" inputmode="decimal" placeholder="—"></div>
+    <button type="button" class="ar-main ar-go" id="jt-btn">ተወራረድ</button>
+  </div>
+  <div class="jt-bets" id="jt-bets"></div>
+  <div class="hint" id="jt-foot"></div>
 </section>
 
 <nav class="bottom-nav">
@@ -3669,6 +3713,54 @@ input,select{width:100%;background:var(--panel2);border:1px solid var(--line);pa
 .kn-lang{font-size:10px;padding:2px 5px;margin-left:0;white-space:nowrap}
 .kn-menu{padding:2px 6px}
 .test-badge{font-size:9px}
+
+.lobby-card.l-chicken{background:linear-gradient(135deg,#1f9d3a,#6cc42a 70%,#c9e84a);color:#0a2a10}
+.lobby-card.l-jet{background:linear-gradient(135deg,#0a3b6b,#0b7a8f 60%,#22c9a0)}
+.ar-section{background:#08150e;border:1px solid #1f3a2e;border-radius:16px;padding:10px;color:#e8f3ec}
+.ar-top{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.ar-back{background:#0e2a1b;border:1px solid #1d5a3a;color:#e8f3ec;border-radius:10px;padding:7px 12px;font-weight:800;cursor:pointer}
+.ar-title{font-size:17px;font-weight:900;flex:1}
+.ar-bal{display:grid;text-align:right;line-height:1.15}.ar-bal small{font-size:10px;color:#8fb3a1}.ar-bal b{color:#ffd84d;font-size:16px}
+.ar-feed{display:flex;gap:8px;overflow:auto;padding:2px 0 8px;scrollbar-width:none}
+.ar-feed span{flex:none;background:#0e2a1b;border:1px solid #1d5a3a;border-radius:12px;padding:4px 9px;font-size:12px;color:#bfe6cc}
+.ar-feed b{color:#ffd84d}.ar-feed em{font-style:normal;color:#3ddc84;margin-left:4px}
+.ar-msg{text-align:center;font-weight:900;min-height:24px;margin:6px 0;font-size:15px}
+.ar-bet{display:flex;align-items:center;gap:8px;background:#0e2a1b;border:1px solid #1d5a3a;border-radius:12px;padding:6px 8px;margin-bottom:8px}
+.ar-bet button{background:#0004;color:#a3b8a8;border:1px solid #1d5a3a;border-radius:8px;padding:7px 10px;font-weight:800;cursor:pointer}
+.ar-bet input{flex:1;min-width:0;background:none;border:0;color:#fff;text-align:center;font-size:18px;font-weight:800;outline:0}
+.ar-pre{display:flex;gap:8px;margin-bottom:8px}
+.ar-pre button{flex:1;background:#0e2a1b;border:1px solid #1d5a3a;color:#e8f3ec;border-radius:12px;padding:9px;font-weight:800;cursor:pointer}
+.ar-sel{width:100%;background:#0e2a1b;border:1px solid #1d5a3a;color:#e8f3ec;border-radius:12px;padding:10px;font-weight:800;margin-bottom:8px}
+.ar-btns{display:flex;gap:10px}
+.ar-btns button,.ar-main{flex:1;border:0;border-radius:14px;padding:15px 6px;font-weight:900;font-size:16px;cursor:pointer;width:100%}
+.ar-go{background:linear-gradient(#35e07a,#12a24f);color:#022}
+.ar-co{background:linear-gradient(#ffd34d,#c79000);color:#2a1c00}
+.ar-btns button:disabled,.ar-main:disabled{opacity:.4}
+.ch-road{position:relative;overflow:hidden;height:230px;border-radius:14px;background:#2b3a33;margin-bottom:6px}
+.ch-lanes{display:flex;height:100%;transition:transform .45s ease;will-change:transform}
+.ch-lane{flex:none;width:96px;height:100%;border-right:3px dashed #ffffff55;display:flex;align-items:center;justify-content:center;position:relative}
+.ch-lane.start{width:90px;background:linear-gradient(#2e8b3d,#1c5f2a)}
+.ch-mult{width:70px;height:70px;border-radius:50%;background:#0006;border:4px solid #ffffff33;display:flex;align-items:center;justify-content:center;font-weight:900;font-size:15px;color:#ffffffcc}
+.ch-lane.done .ch-mult{background:#2ee27a55;border-color:#2ee27a;color:#fff}
+.ch-lane.hit .ch-mult{background:#ff4d4d77;border-color:#ff4d4d}
+.ch-hen{position:absolute;top:50%;margin-top:-34px;font-size:56px;transition:left .45s ease;z-index:3;filter:drop-shadow(0 4px 4px #000a);line-height:1}
+.ch-car{position:absolute;left:22px;font-size:46px;z-index:4;animation:chdrive .45s linear forwards}
+@keyframes chdrive{from{top:-60px}to{top:55%}}
+.jt-sky{position:relative;height:250px;border-radius:14px;overflow:hidden;background:linear-gradient(#04182b,#0a3b3a);margin-bottom:8px}
+.jt-sky canvas{width:100%;height:100%;display:block}
+.jt-x{position:absolute;top:12px;left:0;right:0;text-align:center;font-size:50px;font-weight:900;color:#fff;text-shadow:0 0 18px #2ee27a;pointer-events:none}
+.jt-x.crash{color:#ff4d4d;text-shadow:0 0 18px #ff4d4d}
+.jt-x small{display:block;font-size:14px;color:#bfe6cc;text-shadow:none}
+.jt-hist{display:flex;gap:6px;overflow:auto;padding:0 0 8px;scrollbar-width:none}
+.jt-hist span{flex:none;background:#0e2a1b;border:1px solid #1d5a3a;border-radius:10px;padding:3px 8px;font-size:12px;font-weight:800;color:#3ddc84}
+.jt-hist span.lo{color:#6fc3ff}.jt-hist span.hi{color:#ffd84d}
+.jt-row{display:flex;gap:8px;margin-bottom:8px}.jt-row .ar-bet{flex:1;margin:0}
+.jt-auto{display:flex;align-items:center;gap:6px;font-size:12px;color:#a3b8a8;margin-bottom:8px}
+.jt-auto input{width:80px;background:#0e2a1b;border:1px solid #1d5a3a;color:#fff;border-radius:8px;padding:6px;text-align:center;font-weight:800}
+.jt-bets{margin-top:10px;font-size:12px}
+.jt-bets div{display:flex;justify-content:space-between;padding:5px 6px;border-bottom:1px solid #123524;color:#bfe6cc}
+.jt-bets .me{background:#0e2a1b;border-radius:8px;font-weight:800}
+.jt-bets .w{color:#3ddc84;font-weight:800}.jt-bets .l{color:#8fa597}
 """
 
 APP_JS = r"""(() => {
@@ -3936,11 +4028,17 @@ function render() {
   document.getElementById('prize-amt').textContent = Number(model.prize_payout || 0).toFixed(2);
   document.getElementById('prize-cards').textContent = (model.phase === 'selecting' && (model.taken_cards || []).length) ? '\u00B7 ' + (model.taken_cards || []).length + ' \u12AB\u122D\u12F5' : '';
   renderBonusUI();
-  const kl = (tab === 'keno' || tab === 'lobby');
+  const kl = (['keno', 'lobby', 'chicken', 'jet'].indexOf(tab) >= 0);
   const pbar = document.getElementById('prize-bar'); if (pbar) pbar.style.display = kl ? 'none' : '';
-  const bi = document.querySelector('.brand-info'); if (bi) bi.style.visibility = (tab === 'keno') ? 'hidden' : '';
+  const bi = document.querySelector('.brand-info'); if (bi) bi.style.visibility = (['keno', 'chicken', 'jet'].indexOf(tab) >= 0) ? 'hidden' : '';
   if (kl) ['bonus-live', 'bonus-next'].forEach(id => { const e = document.getElementById(id); if (e) e.style.display = 'none'; });
-  ['nav-lobby', 'nav-keno'].forEach(id => { const e = document.getElementById(id); if (e) e.style.display = model.keno_visible ? '' : 'none'; });
+  { const e = document.getElementById('nav-keno'); if (e) e.style.display = model.keno_visible ? '' : 'none'; }
+  { const e = document.getElementById('nav-lobby'); if (e) e.style.display = (model.keno_visible || model.arcade_visible) ? '' : 'none'; }
+  [['lobby-chicken', model.chicken_visible, model.chicken_test, 'lobby-chicken-test'], ['lobby-jet', model.jet_visible, model.jet_test, 'lobby-jet-test']].forEach(a => {
+    const e = document.getElementById(a[0]); if (e) e.style.display = a[1] ? '' : 'none';
+    const t = document.getElementById(a[3]); if (t) t.style.display = a[2] ? 'inline-block' : 'none';
+  });
+  { const e = document.querySelector('.lobby-card.l-keno'); if (e) e.style.display = model.keno_visible ? '' : 'none'; }
   const lt = document.getElementById('lobby-keno-test'); if (lt) lt.style.display = model.keno_test ? 'inline-block' : 'none';
   const lb = document.getElementById('lobby-bingo-sub'); if (lb) lb.textContent = '\u12D9\u122D #' + model.round + ' \u00B7 \u12F0\u122B\u123D ' + Number(model.prize_payout || 0).toFixed(2) + ' \u1265\u122D';
   document.getElementById('play-bal').textContent = model.credits.toFixed(2);
@@ -3956,11 +4054,11 @@ function render() {
     } else { bb.style.display = 'none'; }
   }
   document.getElementById('current').textContent = model.current_number ?? '\u2014';
-  ['current', 'call-count'].forEach(id => { const e = document.getElementById(id); if (e) e.style.display = (tab === 'keno') ? 'none' : ''; });
+  ['current', 'call-count'].forEach(id => { const e = document.getElementById(id); if (e) e.style.display = (['keno', 'chicken', 'jet'].indexOf(tab) >= 0) ? 'none' : ''; });
   const calls = (model.called_numbers || []).length;
   document.getElementById('call-count').textContent = (model.phase === 'playing' || model.phase === 'finished') && calls ? ('\u1325\u122A ' + calls + '/75') : '';
 
-  if (model.current_number) { if (tab === 'keno') lastSpokenNum = model.current_number; else speakNumber(model.current_number); }
+  if (model.current_number) { if (['keno', 'chicken', 'jet'].indexOf(tab) >= 0) lastSpokenNum = model.current_number; else speakNumber(model.current_number); }
   else lastSpokenNum = null;
 
   document.getElementById('selection-panel').style.display = (isBingo && isSelecting) ? 'block' : 'none';
@@ -3971,9 +4069,11 @@ function render() {
   document.getElementById('rank-section').style.display = tab === 'rank' ? 'block' : 'none';
   document.getElementById('keno-section').style.display = tab === 'keno' ? 'block' : 'none';
   document.getElementById('lobby-section').style.display = tab === 'lobby' ? 'block' : 'none';
+  document.getElementById('chicken-section').style.display = tab === 'chicken' ? 'block' : 'none';
+  document.getElementById('jet-section').style.display = tab === 'jet' ? 'block' : 'none';
   const nowS = Date.now() / 1000 + clockOffset;
   const banner = document.getElementById('phase-banner');
-  document.getElementById('win-overlay').style.display = (model.phase === 'finished' && tab !== 'keno') ? 'flex' : 'none';
+  document.getElementById('win-overlay').style.display = (model.phase === 'finished' && ['keno', 'chicken', 'jet'].indexOf(tab) < 0) ? 'flex' : 'none';
   if (model.phase === 'selecting') {
     const rem = Math.max(0, Math.floor(model.selection_ends_at - nowS));
     banner.className = 'phase-banner';
@@ -3986,7 +4086,7 @@ function render() {
     banner.textContent = '\uD83C\uDFC6 BINGO! ' + w.map(x => x.name + ' (\u12AB\u122D\u12F5 #' + x.card_id + ')').join(', ') +
       ' \u2014 ' + (w[0] ? w[0].prize : 0) + ' ETB \u00B7 \u12A0\u12F2\u1235 \u12D9\u122D \u1260 ' + rem + ' \u1230';
     banner.style.display = isBingo ? 'block' : 'none';
-    if (announcedRound !== model.round) { announcedRound = model.round; if (tab !== 'keno') { announceBingo(); if (model.win_info && model.win_info.bonus > 0) setTimeout(bonusFanfare, 1100); } }
+    if (announcedRound !== model.round) { announcedRound = model.round; if (['keno', 'chicken', 'jet'].indexOf(tab) < 0) { announceBingo(); if (model.win_info && model.win_info.bonus > 0) setTimeout(bonusFanfare, 1100); } }
     document.getElementById('win-names').textContent = w.map(x => x.name + ' \u2014 \u12AB\u122D\u12F5 #' + x.card_id).join('\n');
     document.getElementById('win-prize').textContent = '\u123D\u120D\u121B\u1275: ' + (w[0] ? w[0].prize : 0) + ' \u1265\u122D' + (w.length > 1 ? ' (\u1208\u12A5\u12EB\u1295\u12F3\u1295\u12F3\u1278\u12CD)' : '');
     renderWinCards(w, model.round);
@@ -4077,7 +4177,7 @@ async function refresh() {
     model = await api('/api/miniapp/game');
     clockOffset = model.server_time - Date.now() / 1000;
     render();
-    if (model.keno_visible && !lobbyDone) { lobbyDone = true; switchTab('lobby'); }
+    if ((model.keno_visible || model.arcade_visible) && !lobbyDone) { lobbyDone = true; switchTab('lobby'); }
   } catch (e) {}
 }
 
@@ -4092,11 +4192,13 @@ async function action(path, body = {}) {
 
 window.switchTab = function (t) {
   tab = t;
-  document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === t));
+  document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === t || ((t === 'chicken' || t === 'jet') && b.dataset.tab === 'lobby')));
   render();
   if (t === 'rank') loadRank();
   if (t === 'wallet') loadBonuses();
   if (t === 'keno') kenoRefresh();
+  if (t === 'chicken') { chHold = false; chDiffShown = null; chRefresh(); }
+  if (t === 'jet') { jtRefresh(); if (!jRaf) jtDraw(); }
 };
 
 async function loadRank() {
@@ -4522,6 +4624,197 @@ kEl('k-bet').onclick = async () => {
 setInterval(kenoRefresh, 1000);
 setInterval(() => { if (tab === 'keno' && kstate) kenoRender(); }, 250);
 setInterval(() => { if (tab === 'keno' && kSub !== 'game' && Date.now() - kTabAt > 5000) { kTabAt = Date.now(); kenoLoadTab(kSub); } }, 1000);
+
+
+// ===== v25 Chicken Road + Sky Jet (the server decides everything; this is only the picture) =====
+const aEl = id => document.getElementById(id);
+const aMoney = x => Number(x || 0).toFixed(2);
+function aPresets(sectionId, input) {
+  document.querySelectorAll('#' + sectionId + ' .ar-pre button').forEach(b => { b.onclick = () => { aEl(input).value = b.dataset.v; }; });
+}
+// ---- Chicken Road ----
+let chS = null, chBusy = false, chHold = false, chDiffShown = null;
+const CH_LANE = 96, CH_START = 90;
+async function chRefresh() {
+  if (tab !== 'chicken' || chBusy || chHold) return;
+  try { chS = await api('/api/miniapp/chicken'); chRender(); } catch (e) { aEl('ch-msg').textContent = e.message || ''; }
+}
+function chDrawLanes(diff, step) {
+  const m = chS.diffs[diff].mults;
+  if (chDiffShown !== diff) {
+    aEl('ch-lanes').innerHTML = '<div class="ch-lane start"></div>' + m.map((x, i) => '<div class="ch-lane" id="chl' + i + '"><div class="ch-mult">' + x + 'x</div></div>').join('');
+    chDiffShown = diff;
+  }
+  m.forEach((_, i) => { const l = aEl('chl' + i); if (l) { l.classList.toggle('done', i < step); l.classList.remove('hit'); const c = l.querySelector('.ch-car'); if (c) c.remove(); } });
+  chPlaceHen(step);
+}
+function chPlaceHen(step) {
+  const w = aEl('ch-road').clientWidth || 300;
+  const x = step <= 0 ? CH_START / 2 : CH_START + (step - 1) * CH_LANE + CH_LANE / 2;
+  const cam = Math.max(0, x - w * 0.3);
+  aEl('ch-lanes').style.transform = 'translateX(' + (-cam) + 'px)';
+  aEl('ch-hen').style.left = (x - cam - 28) + 'px';
+}
+function chRender() {
+  if (!chS) return;
+  aEl('ch-bal').textContent = aMoney(chS.balance);
+  const t = aEl('ch-test'); if (t) t.style.display = chS.test ? 'inline-block' : 'none';
+  aEl('ch-foot').textContent = 'ውርርድ ' + chS.min_bet + ' - ' + chS.max_bet + ' ብር · ከፍተኛ ክፍያ ' + chS.max_payout + ' ብር';
+  aEl('ch-feed').innerHTML = (chS.feed || []).map(f => '<span>' + f.name + ' <b>+' + aMoney(f.win) + '</b><em>x' + f.x + '</em></span>').join('');
+  const g = chS.game;
+  if (g) {
+    aEl('ch-setup').style.display = 'none'; aEl('ch-live').style.display = 'block';
+    chDrawLanes(g.difficulty, g.step);
+    aEl('ch-cash').disabled = g.step < 1 || chBusy;
+    aEl('ch-cash').innerHTML = g.step >= 1 ? 'CASH OUT<br>' + aMoney(g.stake * g.mult) + ' ETB' : 'CASH OUT';
+    aEl('ch-go').disabled = chBusy;
+    if (g.step >= 1) { aEl('ch-msg').style.color = '#3ddc84'; aEl('ch-msg').textContent = g.mult + 'x'; }
+    else { aEl('ch-msg').style.color = '#a3b8a8'; aEl('ch-msg').textContent = 'GO ይጫኑ'; }
+  } else {
+    aEl('ch-setup').style.display = 'block'; aEl('ch-live').style.display = 'none';
+    chDrawLanes(aEl('ch-diff').value, 0);
+    if (!aEl('ch-msg').dataset.keep) aEl('ch-msg').textContent = '';
+  }
+}
+async function chCall(path, body) {
+  if (chBusy) return null;
+  chBusy = true;
+  try { return await api(path, 'POST', body || {}); }
+  catch (e) { toast(e.message); return null; }
+  finally { chBusy = false; }
+}
+function chShowEnd(res) {
+  const g = res.game, msg = aEl('ch-msg');
+  chHold = true; msg.dataset.keep = '1';
+  const back = () => { chHold = false; delete msg.dataset.keep; chDiffShown = null; chS.game = null; chRender(); chRefresh(); };
+  if (res.result === 'dead') {
+    chDrawLanes(g.difficulty, g.step);
+    const lane = aEl('chl' + g.step);
+    if (lane) { lane.classList.add('hit'); const c = document.createElement('div'); c.className = 'ch-car'; c.textContent = '🚗'; lane.appendChild(c); }
+    chPlaceHen(g.step + 1);
+    setTimeout(() => { aEl('ch-hen').textContent = '💥'; }, 350);
+    msg.style.color = '#ff4d4d'; msg.textContent = 'ዶሮዋ ተመታች! ' + aMoney(g.stake) + ' ብር ጠፋ';
+    setTimeout(() => { aEl('ch-hen').textContent = '🐔'; back(); }, 2300);
+  } else {
+    chDrawLanes(g.difficulty, g.step);
+    msg.style.color = '#ffd84d'; msg.textContent = '🎉 አሸነፉ! +' + aMoney(g.payout) + ' ETB (x' + g.mult + ')';
+    setTimeout(back, 2300);
+  }
+  aEl('ch-cash').disabled = true; aEl('ch-go').disabled = true;
+}
+aPresets('chicken-section', 'ch-stake');
+aEl('ch-min').onclick = () => { aEl('ch-stake').value = chS ? chS.min_bet : 2; };
+aEl('ch-max').onclick = () => { if (chS) aEl('ch-stake').value = Math.max(chS.min_bet, Math.min(chS.max_bet, Math.floor(chS.balance))); };
+aEl('ch-diff').onchange = () => { if (chS && !chS.game) { chDiffShown = null; chDrawLanes(aEl('ch-diff').value, 0); } };
+aEl('ch-play').onclick = async () => {
+  const d = await chCall('/api/miniapp/chicken/start', { stake: Number(aEl('ch-stake').value), difficulty: aEl('ch-diff').value });
+  if (d) { chS.game = d.game; chS.balance = d.balance; chRender(); }
+};
+aEl('ch-go').onclick = async () => {
+  aEl('ch-go').disabled = true; aEl('ch-cash').disabled = true;
+  const d = await chCall('/api/miniapp/chicken/step');
+  if (!d) { chRefresh(); return; }
+  chS.balance = d.balance;
+  if (d.result === 'ok') { chS.game = d.game; chRender(); }
+  else { aEl('ch-bal').textContent = aMoney(d.balance); chShowEnd(d); }
+};
+aEl('ch-cash').onclick = async () => {
+  aEl('ch-go').disabled = true; aEl('ch-cash').disabled = true;
+  const d = await chCall('/api/miniapp/chicken/cash');
+  if (!d) { chRefresh(); return; }
+  chS.balance = d.balance; aEl('ch-bal').textContent = aMoney(d.balance); chShowEnd(d);
+};
+setInterval(chRefresh, 5000);
+window.addEventListener('resize', () => { if (tab === 'chicken' && chS && chS.game) chPlaceHen(chS.game.step); });
+
+// ---- Sky Jet ----
+let jS = null, jOff = 0, jRaf = null, jBusy = false;
+async function jtRefresh() {
+  if (tab !== 'jet') return;
+  try { jS = await api('/api/miniapp/jet'); jOff = jS.server_time - Date.now() / 1000; jtRender(); } catch (e) { aEl('jt-msg').textContent = e.message || ''; }
+}
+function jtNow() { return Date.now() / 1000 + jOff; }
+function jtMult() {
+  if (!jS) return 1;
+  if (jS.phase === 'crash') return jS.crash_point || 1;
+  if (jS.phase !== 'fly') return 1;
+  return Math.exp(jS.rate * Math.max(0, jtNow() - jS.fly_started_at));
+}
+function jtRender() {
+  if (!jS) return;
+  aEl('jt-bal').textContent = aMoney(jS.balance);
+  const t = aEl('jt-test'); if (t) t.style.display = jS.test ? 'inline-block' : 'none';
+  aEl('jt-foot').textContent = 'ውርርድ ' + jS.min_bet + ' - ' + jS.max_bet + ' ብር · ከፍተኛ ክፍያ ' + jS.max_payout + ' ብር · ዙር #' + jS.round;
+  aEl('jt-hist').innerHTML = (jS.history || []).map(x => '<span class="' + (x < 2 ? 'lo' : x >= 10 ? 'hi' : '') + '">' + x.toFixed(2) + 'x</span>').join('');
+  aEl('jt-bets').innerHTML = (jS.bets || []).map(b => '<div class="' + (b.mine ? 'me' : '') + '"><span>' + b.name + '</span><span>' + aMoney(b.stake) + '</span><span class="' + (b.status === 'cashed' ? 'w' : b.status === 'lost' ? 'l' : '') + '">' + (b.status === 'cashed' ? 'x' + b.x.toFixed(2) + ' · +' + aMoney(b.win) : b.status === 'lost' ? '✖' : '…') + '</span></div>').join('');
+  jtButton();
+}
+function jtButton() {
+  const b = aEl('jt-btn'), m = jS.mine, msg = aEl('jt-msg'), ph = jS.phase;
+  b.className = 'ar-main ar-go'; b.disabled = false;
+  const ctl = ph === 'wait' && !m;
+  ['jt-stake', 'jt-auto'].forEach(id => { aEl(id).disabled = !ctl; });
+  if (ph === 'wait') {
+    if (m) { b.textContent = 'ውርርድ ተቀምጧል ✓'; b.disabled = true; } else { b.textContent = 'ተወራረድ'; }
+  } else if (ph === 'fly') {
+    if (m && m.status === 'open') { b.className = 'ar-main ar-co'; b.innerHTML = 'CASH OUT<br>' + aMoney(m.stake * Math.floor(jtMult() * 100) / 100) + ' ETB'; }
+    else if (m && m.status === 'cashed') { b.textContent = 'ወጥተዋል ✓ +' + aMoney(m.win); b.disabled = true; }
+    else { b.textContent = 'ቀጣዩን ዙር ይጠብቁ'; b.disabled = true; }
+  } else {
+    b.textContent = 'ቀጣዩን ዙር ይጠብቁ'; b.disabled = true;
+  }
+  if (ph === 'wait') { const s = Math.max(0, Math.ceil(jS.wait_ends_at - jtNow())); msg.style.color = '#a3b8a8'; msg.textContent = 'ዙሩ በ ' + s + ' ሰከንድ ይጀምራል'; }
+  else if (ph === 'fly') { msg.style.color = '#3ddc84'; msg.textContent = m && m.status === 'open' ? '✈️ በበረራ ላይ…' : (m && m.status === 'cashed' ? '🎉 +' + aMoney(m.win) + ' ETB (x' + m.x.toFixed(2) + ')' : ''); }
+  else { msg.style.color = '#ff4d4d'; msg.textContent = m && m.status === 'lost' ? '✈️💥 ጄቱ ወደቀ! ' + aMoney(m.stake) + ' ብር ጠፋ' : (m && m.status === 'cashed' ? '🎉 +' + aMoney(m.win) + ' ETB' : '✈️💥 ጄቱ ወደቀ'); }
+}
+function jtDraw() {
+  jRaf = null;
+  if (tab !== 'jet') return;
+  jRaf = requestAnimationFrame(jtDraw);
+  const cv = aEl('jt-cv'); if (!cv || !jS) return;
+  if (cv.width !== cv.clientWidth * 2) { cv.width = cv.clientWidth * 2; cv.height = cv.clientHeight * 2; }
+  const c = cv.getContext('2d'), W = cv.width, H = cv.height, m = jtMult(), ph = jS.phase;
+  c.clearRect(0, 0, W, H);
+  c.strokeStyle = 'rgba(255,255,255,.08)'; c.lineWidth = 2;
+  for (let i = 1; i < 6; i++) { c.beginPath(); c.moveTo(0, H * i / 6); c.lineTo(W, H * i / 6); c.stroke(); }
+  const xe = aEl('jt-x');
+  if (ph === 'wait') {
+    xe.className = 'jt-x'; xe.innerHTML = '1.00x<small>ጄቱ ለመነሳት ዝግጁ ነው</small>';
+    c.font = '84px serif'; c.fillText('✈️', 24, H - 34); return;
+  }
+  const T = Math.max(8, Math.log(Math.max(m, 1.0001)) / jS.rate * 1.15), M = Math.max(2, m * 1.25);
+  const X = t => 30 + (W - 130) * t / T, Y = v => H - 50 - (H - 120) * (v - 1) / (M - 1);
+  const tEnd = Math.log(Math.max(m, 1.0001)) / jS.rate;
+  c.beginPath(); c.moveTo(X(0), H);
+  for (let i = 0; i <= 60; i++) { const t = tEnd * i / 60; c.lineTo(X(t), Y(Math.exp(jS.rate * t))); }
+  c.lineTo(X(tEnd), H); c.closePath(); c.fillStyle = 'rgba(46,226,122,.15)'; c.fill();
+  c.beginPath();
+  for (let i = 0; i <= 60; i++) { const t = tEnd * i / 60, x = X(t), y = Y(Math.exp(jS.rate * t)); i ? c.lineTo(x, y) : c.moveTo(x, y); }
+  c.strokeStyle = ph === 'crash' ? '#ff4d4d' : '#2ee27a'; c.lineWidth = 7; c.stroke();
+  c.font = '76px serif'; c.fillText(ph === 'crash' ? '💥' : '✈️', X(tEnd) - 30, Y(m) + 22);
+  xe.className = 'jt-x' + (ph === 'crash' ? ' crash' : '');
+  xe.innerHTML = m.toFixed(2) + 'x' + (ph === 'crash' ? '<small>ጄቱ ወደቀ!</small>' : '');
+  if (ph === 'fly' && jS.mine && jS.mine.status === 'open') jtButton();
+}
+aPresets('jet-section', 'jt-stake');
+aEl('jt-min').onclick = () => { aEl('jt-stake').value = jS ? jS.min_bet : 2; };
+aEl('jt-max').onclick = () => { if (jS) aEl('jt-stake').value = Math.max(jS.min_bet, Math.min(jS.max_bet, Math.floor(jS.balance))); };
+aEl('jt-btn').onclick = async () => {
+  if (!jS || jBusy) return;
+  jBusy = true;
+  try {
+    if (jS.phase === 'wait' && !jS.mine) {
+      const a = parseFloat(aEl('jt-auto').value);
+      await api('/api/miniapp/jet/bet', 'POST', { stake: Number(aEl('jt-stake').value), auto: a > 0 ? a : 0 });
+    } else if (jS.phase === 'fly' && jS.mine && jS.mine.status === 'open') {
+      const d = await api('/api/miniapp/jet/cash', 'POST', {});
+      toast('🎉 +' + aMoney(d.win) + ' ETB');
+    }
+  } catch (e) { toast(e.message); }
+  jBusy = false;
+  await jtRefresh();
+};
+setInterval(jtRefresh, 600);
 
 refresh(); setInterval(refresh, 1000);
 })();"""
@@ -5503,6 +5796,579 @@ async def keno_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
 bot_application.add_handler(CommandHandler("keno", keno_command))
 
 
+
+# ===================== v25 ARCADE: Chicken Road + Sky Jet =====================
+# Both games use the SAME wallet as Bingo and Keno (Play wallet first - real money only, bonus money stays out -
+# then the Win wallet; winnings go to the Win wallet). EVERY random decision is made here on the server.
+import math
+
+CHICKEN_EDGE = 0.97       # 97% of the stake goes back to the players on average
+CHICKEN_DIFF = {          # difficulty: (chance to survive one lane, number of lanes)
+    "easy": (0.93, 18), "medium": (0.85, 16), "hard": (0.75, 14), "hardcore": (0.62, 12),
+}
+JET_RATE = 0.075          # the multiplier is exp(JET_RATE * seconds): 2x after ~9s, 10x after ~31s
+JET_EDGE = 97             # 97% return to players
+JET_MAX_CRASH = 1000.0
+JET_CRASH_SECONDS = 4     # how long the "crashed" screen stays
+arcade_lock = threading.RLock()
+_arcade_rng = random.SystemRandom()
+_arcade_cfg_cache = {"t": 0.0, "v": None}
+jet_state = {"round": 1, "phase": "wait", "wait_ends_at": 0.0, "fly_started_at": 0.0,
+             "crash_point": 1.0, "crash_ends_at": 0.0}
+
+
+def arcade_init_tables():
+    with closing(db()) as con:
+        con.executescript("""
+        CREATE TABLE IF NOT EXISTS chicken_games (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            stake REAL NOT NULL,
+            wallet TEXT NOT NULL DEFAULT 'credits',
+            difficulty TEXT NOT NULL,
+            step INTEGER NOT NULL DEFAULT 0,
+            status TEXT NOT NULL DEFAULT 'active',
+            payout REAL NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE INDEX IF NOT EXISTS idx_chicken_user ON chicken_games(user_id, status);
+        CREATE TABLE IF NOT EXISTS jet_rounds (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            round_no INTEGER NOT NULL,
+            crash REAL NOT NULL,
+            bets INTEGER NOT NULL DEFAULT 0,
+            stake REAL NOT NULL DEFAULT 0,
+            payout REAL NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE TABLE IF NOT EXISTS jet_bets (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            round_no INTEGER NOT NULL,
+            user_id INTEGER NOT NULL,
+            stake REAL NOT NULL,
+            wallet TEXT NOT NULL DEFAULT 'credits',
+            auto REAL NOT NULL DEFAULT 0,
+            status TEXT NOT NULL DEFAULT 'open',
+            cash_mult REAL NOT NULL DEFAULT 0,
+            payout REAL NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE INDEX IF NOT EXISTS idx_jet_bets_round ON jet_bets(round_no, user_id);
+        """)
+        con.commit()
+
+
+def arcade_cfg():
+    """Owner's settings of the two games (cached for 3 seconds)."""
+    now = time.time()
+    if _arcade_cfg_cache["v"] is not None and now - _arcade_cfg_cache["t"] < 3:
+        return _arcade_cfg_cache["v"]
+    v = {}
+    with closing(db()) as con:
+        for g in ("chicken", "jet"):
+            mn = max(1, int(setting_con(con, g + "_min_bet")))
+            mx = max(mn, int(setting_con(con, g + "_max_bet")))
+            v[g] = {"enabled": setting_con(con, g + "_enabled") >= 1,
+                    "test": setting_con(con, g + "_test_label") >= 1,
+                    "min_bet": mn, "max_bet": mx,
+                    "max_payout": max(1.0, float(setting_con(con, g + "_max_payout")))}
+        v["jet"]["wait_seconds"] = min(60, max(5, int(setting_con(con, "jet_wait_seconds"))))
+    _arcade_cfg_cache["v"] = v
+    _arcade_cfg_cache["t"] = now
+    return v
+
+
+def arcade_cfg_reset():
+    _arcade_cfg_cache["v"] = None
+
+
+def arcade_flags(uid):
+    """Added to the bingo game model: which arcade games does this player see in the lobby?"""
+    try:
+        c = arcade_cfg()
+        isadmin = int(uid) in ADMIN_IDS
+        ch, jt = bool(c["chicken"]["enabled"] or isadmin), bool(c["jet"]["enabled"] or isadmin)
+        return {"chicken_visible": ch, "jet_visible": jt, "arcade_visible": ch or jt,
+                "chicken_test": bool(c["chicken"]["test"]), "jet_test": bool(c["jet"]["test"])}
+    except Exception:
+        return {"chicken_visible": False, "jet_visible": False, "arcade_visible": False,
+                "chicken_test": False, "jet_test": False}
+
+
+def arcade_open(game, uid):
+    return bool(arcade_cfg()[game]["enabled"] or int(uid) in ADMIN_IDS)
+
+
+def arcade_take(con, uid, stake):
+    """Take the stake inside an open transaction. Returns (wallet, None) or (None, error message)."""
+    cur = con.execute("UPDATE users SET credits=credits-? WHERE user_id=? AND credits-bonus_credits>=?", (stake, uid, stake))
+    if cur.rowcount:
+        return "credits", None
+    cur = con.execute("UPDATE users SET win_credits=win_credits-? WHERE user_id=? AND win_credits>=?", (stake, uid, stake))
+    if cur.rowcount:
+        return "win_credits", None
+    row = con.execute("SELECT credits, win_credits FROM users WHERE user_id=?", (uid,)).fetchone()
+    if row and float(row["credits"]) + float(row["win_credits"]) >= stake:
+        return None, "Bonus balance cannot be used here · ቦነስ ሒሳብ በዚህ ጨዋታ ላይ አይሠራም"
+    return None, "በቂ ብር የለዎትም"
+
+
+def arcade_balance(uid):
+    with closing(db()) as con:
+        row = con.execute("SELECT credits, win_credits, bonus_credits FROM users WHERE user_id=?", (int(uid),)).fetchone()
+    cr = float(row["credits"]) if row else 0.0
+    wc = float(row["win_credits"]) if row else 0.0
+    bn = min(float(row["bonus_credits"] or 0) if row else 0.0, cr)
+    return round(cr - bn + wc, 2)
+
+
+def arcade_floor2(x):
+    return math.floor(x * 100 + 1e-9) / 100.0
+
+
+def arcade_check_stake(game, stake):
+    cfg = arcade_cfg()[game]
+    try:
+        stake = int(stake)
+    except (TypeError, ValueError):
+        return None, "የተሳሳተ መረጃ"
+    if stake < cfg["min_bet"] or stake > cfg["max_bet"]:
+        return None, "ውርርዱ ከ%d እስከ %d ብር መሆን አለበት" % (cfg["min_bet"], cfg["max_bet"])
+    return stake, None
+
+
+def arcade_feed(table, game_name):
+    """Latest wins (masked IDs) for the 'live wins' strip."""
+    with closing(db()) as con:
+        if table == "chicken_games":
+            rows = con.execute("SELECT user_id, stake, payout FROM chicken_games WHERE status='cashed' AND payout>0 "
+                               "ORDER BY id DESC LIMIT 12").fetchall()
+        else:
+            rows = con.execute("SELECT user_id, stake, payout FROM jet_bets WHERE status='cashed' AND payout>0 "
+                               "ORDER BY id DESC LIMIT 12").fetchall()
+    return [{"name": keno_mask("", "", r["user_id"]), "win": round(float(r["payout"]), 2),
+             "x": round(float(r["payout"]) / max(0.01, float(r["stake"])), 2)} for r in rows]
+
+
+# ------------------------------ Chicken Road ------------------------------
+def chicken_mults(diff):
+    p, n = CHICKEN_DIFF[diff]
+    return [round(CHICKEN_EDGE / (p ** (i + 1)), 2) for i in range(n)]
+
+
+def chicken_view(row):
+    if not row:
+        return None
+    mults = chicken_mults(row["difficulty"])
+    step = int(row["step"])
+    return {"id": row["id"], "stake": float(row["stake"]), "difficulty": row["difficulty"], "step": step,
+            "status": row["status"], "payout": float(row["payout"]), "mults": mults,
+            "mult": mults[step - 1] if step >= 1 else 0}
+
+
+def chicken_active(con, uid):
+    return con.execute("SELECT * FROM chicken_games WHERE user_id=? AND status='active' ORDER BY id DESC LIMIT 1",
+                       (int(uid),)).fetchone()
+
+
+def chicken_finish_cash(con, row, step):
+    """Pay the player (Win wallet) for the lane he reached. Needs an open transaction."""
+    cfg = arcade_cfg()["chicken"]
+    mult = chicken_mults(row["difficulty"])[step - 1]
+    pay = arcade_floor2(min(float(row["stake"]) * mult, cfg["max_payout"]))
+    con.execute("UPDATE users SET win_credits=win_credits+? WHERE user_id=?", (pay, int(row["user_id"])))
+    con.execute("UPDATE chicken_games SET status='cashed', step=?, payout=? WHERE id=?", (step, pay, row["id"]))
+    return pay
+
+
+def chicken_start(uid, stake, diff):
+    uid = int(uid)
+    if not arcade_open("chicken", uid):
+        return False, "ጨዋታው ገና አልተከፈተም"
+    if diff not in CHICKEN_DIFF:
+        return False, "የተሳሳተ ደረጃ"
+    stake, err = arcade_check_stake("chicken", stake)
+    if err:
+        return False, err
+    with arcade_lock, closing(db()) as con:
+        con.execute("BEGIN IMMEDIATE")
+        if chicken_active(con, uid):
+            con.rollback()
+            return False, "ጨዋታ ቀጥሏል - መጀመሪያ ይጨርሱ"
+        wallet, err = arcade_take(con, uid, stake)
+        if err:
+            con.rollback()
+            return False, err
+        con.execute("INSERT INTO chicken_games(user_id, stake, wallet, difficulty) VALUES(?,?,?,?)",
+                    (uid, float(stake), wallet, diff))
+        con.commit()
+    return True, "ok"
+
+
+def chicken_step(uid):
+    """One move forward. The server decides: returns (result, view) with result 'ok' | 'dead' | 'cashed' | 'error'."""
+    uid = int(uid)
+    with arcade_lock, closing(db()) as con:
+        con.execute("BEGIN IMMEDIATE")
+        row = chicken_active(con, uid)
+        if not row:
+            con.rollback()
+            return "error", "ንቁ ጨዋታ የለም"
+        p, n = CHICKEN_DIFF[row["difficulty"]]
+        step = int(row["step"])
+        if _arcade_rng.random() >= p:      # the hen is hit
+            con.execute("UPDATE chicken_games SET status='dead', payout=0 WHERE id=?", (row["id"],))
+            con.commit()
+            row = con.execute("SELECT * FROM chicken_games WHERE id=?", (row["id"],)).fetchone()
+            return "dead", chicken_view(row)
+        step += 1
+        mult = chicken_mults(row["difficulty"])[step - 1]
+        if step >= n or float(row["stake"]) * mult >= arcade_cfg()["chicken"]["max_payout"]:
+            chicken_finish_cash(con, row, step)      # last lane or the biggest possible win: paid automatically
+            con.commit()
+            row = con.execute("SELECT * FROM chicken_games WHERE id=?", (row["id"],)).fetchone()
+            return "cashed", chicken_view(row)
+        con.execute("UPDATE chicken_games SET step=? WHERE id=?", (step, row["id"]))
+        con.commit()
+        row = con.execute("SELECT * FROM chicken_games WHERE id=?", (row["id"],)).fetchone()
+        return "ok", chicken_view(row)
+
+
+def chicken_cash(uid):
+    uid = int(uid)
+    with arcade_lock, closing(db()) as con:
+        con.execute("BEGIN IMMEDIATE")
+        row = chicken_active(con, uid)
+        if not row or int(row["step"]) < 1:
+            con.rollback()
+            return "error", "አሁን ገንዘብ ማውጣት አይቻልም"
+        chicken_finish_cash(con, row, int(row["step"]))
+        con.commit()
+        row = con.execute("SELECT * FROM chicken_games WHERE id=?", (row["id"],)).fetchone()
+        return "cashed", chicken_view(row)
+
+
+@app.get("/api/miniapp/chicken")
+def api_chicken_state():
+    user = api_user()
+    if not user:
+        return json_error("Unauthorized", 401)
+    uid = int(user["id"])
+    if not arcade_open("chicken", uid):
+        return json_error("ጨዋታው ገና አልተከፈተም", 403)
+    cfg = arcade_cfg()["chicken"]
+    with closing(db()) as con:
+        game = chicken_view(chicken_active(con, uid))
+    return jsonify({"balance": arcade_balance(uid), "game": game, "min_bet": cfg["min_bet"], "max_bet": cfg["max_bet"],
+                    "max_payout": cfg["max_payout"], "test": bool(cfg["test"]),
+                    "diffs": {k: {"p": v[0], "mults": chicken_mults(k)} for k, v in CHICKEN_DIFF.items()},
+                    "feed": arcade_feed("chicken_games", "chicken")})
+
+
+@app.post("/api/miniapp/chicken/start")
+def api_chicken_start():
+    user = api_user()
+    if not user:
+        return json_error("Unauthorized", 401)
+    b = request.get_json(silent=True) or {}
+    ok, msg = chicken_start(user["id"], b.get("stake"), str(b.get("difficulty") or "medium"))
+    if not ok:
+        return json_error(msg)
+    with closing(db()) as con:
+        game = chicken_view(chicken_active(con, int(user["id"])))
+    return jsonify({"ok": True, "game": game, "balance": arcade_balance(user["id"])})
+
+
+@app.post("/api/miniapp/chicken/step")
+def api_chicken_step():
+    user = api_user()
+    if not user:
+        return json_error("Unauthorized", 401)
+    res, view = chicken_step(user["id"])
+    if res == "error":
+        return json_error(view)
+    return jsonify({"result": res, "game": view, "balance": arcade_balance(user["id"])})
+
+
+@app.post("/api/miniapp/chicken/cash")
+def api_chicken_cash():
+    user = api_user()
+    if not user:
+        return json_error("Unauthorized", 401)
+    res, view = chicken_cash(user["id"])
+    if res == "error":
+        return json_error(view)
+    return jsonify({"result": res, "game": view, "balance": arcade_balance(user["id"])})
+
+
+# -------------------------------- Sky Jet ---------------------------------
+def jet_crash_point():
+    r = _arcade_rng.random()
+    cp = math.floor(JET_EDGE / (1.0 - r)) / 100.0
+    return min(max(cp, 1.0), JET_MAX_CRASH)
+
+
+def jet_mult_now(now=None):
+    t = (now or time.time()) - jet_state["fly_started_at"]
+    return math.exp(JET_RATE * max(0.0, t))
+
+
+def jet_pay_bet(con, bet, mult):
+    """Cash one bet at 'mult'. Needs an open transaction."""
+    cfg = arcade_cfg()["jet"]
+    m = arcade_floor2(mult)
+    pay = arcade_floor2(min(float(bet["stake"]) * m, cfg["max_payout"]))
+    con.execute("UPDATE users SET win_credits=win_credits+? WHERE user_id=?", (pay, int(bet["user_id"])))
+    con.execute("UPDATE jet_bets SET status='cashed', cash_mult=?, payout=? WHERE id=?", (m, pay, bet["id"]))
+    return pay
+
+
+def jet_recover():
+    """After a restart the round that was running is lost: give every open stake back."""
+    try:
+        with closing(db()) as con:
+            con.execute("BEGIN IMMEDIATE")
+            for b in con.execute("SELECT * FROM jet_bets WHERE status='open'").fetchall():
+                col = "win_credits" if b["wallet"] == "win_credits" else "credits"
+                con.execute("UPDATE users SET %s=%s+? WHERE user_id=?" % (col, col), (float(b["stake"]), int(b["user_id"])))
+                con.execute("UPDATE jet_bets SET status='refunded' WHERE id=?", (b["id"],))
+            con.commit()
+    except Exception:
+        logger.exception("jet_recover failed")
+
+
+def jet_new_round(now, first=False):
+    if not first:
+        jet_state["round"] += 1
+    jet_state.update(phase="wait", wait_ends_at=now + arcade_cfg()["jet"]["wait_seconds"], crash_point=1.0)
+
+
+def jet_begin_flight(now):
+    with closing(db()) as con:
+        n = con.execute("SELECT COUNT(*) FROM jet_bets WHERE round_no=? AND status='open'", (jet_state["round"],)).fetchone()[0]
+    if not n and not arcade_cfg()["jet"]["enabled"]:      # closed for players and nobody bet: wait again
+        jet_state["wait_ends_at"] = now + arcade_cfg()["jet"]["wait_seconds"]
+        return
+    jet_state.update(phase="fly", fly_started_at=now, crash_point=jet_crash_point())
+
+
+def jet_auto_cash(m, cp):
+    with closing(db()) as con:
+        rows = con.execute("SELECT * FROM jet_bets WHERE round_no=? AND status='open' AND auto>0 AND auto<=?",
+                           (jet_state["round"], min(m, cp))).fetchall()
+        if not rows:
+            return
+        con.execute("BEGIN IMMEDIATE")
+        for b in rows:
+            jet_pay_bet(con, b, float(b["auto"]))
+        con.commit()
+
+
+def jet_crash(now):
+    rno, cp = jet_state["round"], jet_state["crash_point"]
+    with closing(db()) as con:
+        con.execute("BEGIN IMMEDIATE")
+        con.execute("UPDATE jet_bets SET status='lost' WHERE round_no=? AND status='open'", (rno,))
+        r = con.execute("SELECT COUNT(*) AS n, COALESCE(SUM(stake),0) AS s, COALESCE(SUM(payout),0) AS p "
+                        "FROM jet_bets WHERE round_no=?", (rno,)).fetchone()
+        con.execute("INSERT INTO jet_rounds(round_no, crash, bets, stake, payout) VALUES(?,?,?,?,?)",
+                    (rno, cp, int(r["n"]), float(r["s"]), float(r["p"])))
+        con.commit()
+    jet_state.update(phase="crash", crash_ends_at=now + JET_CRASH_SECONDS)
+
+
+def jet_loop():
+    time.sleep(3)
+    while True:
+        try:
+            now = time.time()
+            with arcade_lock:
+                ph = jet_state["phase"]
+                if ph == "wait":
+                    if now >= jet_state["wait_ends_at"]:
+                        jet_begin_flight(now)
+                elif ph == "fly":
+                    m, cp = jet_mult_now(now), jet_state["crash_point"]
+                    jet_auto_cash(m, cp)
+                    if m >= cp:
+                        jet_crash(now)
+                elif ph == "crash":
+                    if now >= jet_state["crash_ends_at"]:
+                        jet_new_round(now)
+        except Exception:
+            logger.exception("jet loop error")
+        time.sleep(0.1)
+
+
+def jet_place_bet(uid, stake, auto):
+    uid = int(uid)
+    if not arcade_open("jet", uid):
+        return False, "ጨዋታው ገና አልተከፈተም"
+    stake, err = arcade_check_stake("jet", stake)
+    if err:
+        return False, err
+    try:
+        auto = float(auto or 0)
+    except (TypeError, ValueError):
+        auto = 0.0
+    if auto and not (1.01 <= auto <= JET_MAX_CRASH):
+        return False, "Auto Cash Out ከ1.01 እስከ %d መሆን አለበት" % int(JET_MAX_CRASH)
+    with arcade_lock:
+        if jet_state["phase"] != "wait" or time.time() > jet_state["wait_ends_at"] - 0.3:
+            return False, "ውርርድ ተዘግቷል፤ ቀጣዩን ዙር ይጠብቁ"
+        rno = jet_state["round"]
+        with closing(db()) as con:
+            con.execute("BEGIN IMMEDIATE")
+            if con.execute("SELECT 1 FROM jet_bets WHERE round_no=? AND user_id=?", (rno, uid)).fetchone():
+                con.rollback()
+                return False, "በዚህ ዙር ውርርድ አስቀምጠዋል"
+            wallet, err = arcade_take(con, uid, stake)
+            if err:
+                con.rollback()
+                return False, err
+            con.execute("INSERT INTO jet_bets(round_no, user_id, stake, wallet, auto) VALUES(?,?,?,?,?)",
+                        (rno, uid, float(stake), wallet, auto))
+            con.commit()
+    return True, "✅ ውርርድ ተቀምጧል: %d ብር" % stake
+
+
+def jet_cash_out(uid):
+    uid = int(uid)
+    with arcade_lock:
+        if jet_state["phase"] != "fly":
+            return False, "አሁን ማውጣት አይቻልም", 0
+        m = jet_mult_now()
+        if m >= jet_state["crash_point"]:
+            return False, "ጄቱ ወድቋል", 0
+        with closing(db()) as con:
+            con.execute("BEGIN IMMEDIATE")
+            bet = con.execute("SELECT * FROM jet_bets WHERE round_no=? AND user_id=? AND status='open'",
+                              (jet_state["round"], uid)).fetchone()
+            if not bet:
+                con.rollback()
+                return False, "ንቁ ውርርድ የለም", 0
+            pay = jet_pay_bet(con, bet, m)
+            con.commit()
+    return True, "ok", pay
+
+
+@app.get("/api/miniapp/jet")
+def api_jet_state():
+    user = api_user()
+    if not user:
+        return json_error("Unauthorized", 401)
+    uid = int(user["id"])
+    if not arcade_open("jet", uid):
+        return json_error("ጨዋታው ገና አልተከፈተም", 403)
+    cfg = arcade_cfg()["jet"]
+    with arcade_lock:
+        st = dict(jet_state)
+    with closing(db()) as con:
+        mine = con.execute("SELECT * FROM jet_bets WHERE round_no=? AND user_id=? AND status!='refunded'",
+                           (st["round"], uid)).fetchone()
+        allb = [{"name": keno_mask("", "", r["user_id"]), "stake": float(r["stake"]), "status": r["status"],
+                 "x": float(r["cash_mult"]), "win": float(r["payout"]), "mine": int(r["user_id"]) == uid}
+                for r in con.execute("SELECT * FROM jet_bets WHERE round_no=? AND status!='refunded' ORDER BY id DESC LIMIT 40",
+                                     (st["round"],)).fetchall()]
+        hist = [float(r["crash"]) for r in con.execute("SELECT crash FROM jet_rounds ORDER BY id DESC LIMIT 20").fetchall()]
+    return jsonify({
+        "server_time": time.time(), "round": st["round"], "phase": st["phase"], "rate": JET_RATE,
+        "wait_ends_at": st["wait_ends_at"], "fly_started_at": st["fly_started_at"],
+        "crash_point": st["crash_point"] if st["phase"] == "crash" else None,
+        "mine": ({"stake": float(mine["stake"]), "auto": float(mine["auto"]), "status": mine["status"],
+                  "x": float(mine["cash_mult"]), "win": float(mine["payout"])} if mine else None),
+        "bets": allb, "history": hist, "balance": arcade_balance(uid),
+        "min_bet": cfg["min_bet"], "max_bet": cfg["max_bet"], "max_payout": cfg["max_payout"], "test": bool(cfg["test"]),
+        "feed": arcade_feed("jet_bets", "jet"),
+    })
+
+
+@app.post("/api/miniapp/jet/bet")
+def api_jet_bet():
+    user = api_user()
+    if not user:
+        return json_error("Unauthorized", 401)
+    b = request.get_json(silent=True) or {}
+    ok, msg = jet_place_bet(user["id"], b.get("stake"), b.get("auto"))
+    if not ok:
+        return json_error(msg)
+    return jsonify({"ok": True, "message": msg})
+
+
+@app.post("/api/miniapp/jet/cash")
+def api_jet_cash():
+    user = api_user()
+    if not user:
+        return json_error("Unauthorized", 401)
+    ok, msg, pay = jet_cash_out(user["id"])
+    if not ok:
+        return json_error(msg)
+    return jsonify({"ok": True, "win": pay})
+
+
+def arcade_start():
+    arcade_init_tables()
+    jet_recover()
+    with closing(db()) as con:
+        row = con.execute("SELECT COALESCE(MAX(round_no),0) FROM jet_rounds").fetchone()
+    jet_state["round"] = int(row[0]) + 1
+    jet_new_round(time.time(), first=True)
+    threading.Thread(target=jet_loop, daemon=True, name="jet-loop").start()
+
+
+async def arcade_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """/arcade                      - status of Chicken Road and Sky Jet
+    /arcade chicken on | off       - open / close Chicken Road for the players (the owner can always test it)
+    /arcade jet on | off           - open / close Sky Jet
+    /arcade test on | off          - show / hide the "ሙከራ" label on both
+    /arcade chicken bet 2 1000     - smallest and biggest bet (same for jet)"""
+    if update.effective_user.id not in ADMIN_IDS:
+        await update.effective_message.reply_text("\U0001f6ab Unauthorized.")
+        return
+    args = [a.lower() for a in (context.args or [])]
+    loop = asyncio.get_running_loop()
+    msg = ""
+    try:
+        if args[:1] in (["chicken"], ["jet"]) and len(args) >= 2:
+            g = args[0]
+            if args[1] in ("on", "off"):
+                await loop.run_in_executor(None, set_setting, g + "_enabled", 1 if args[1] == "on" else 0)
+                msg = "✅ %s ለተጫዋቾች %s።\n\n" % (g, "ተከፍቷል" if args[1] == "on" else "ተዘግቷል (እርስዎ ብቻ ማየት ይችላሉ)")
+            elif args[1] == "bet" and len(args) >= 4:
+                lo, hi = int(args[2]), int(args[3])
+                if lo < 1 or hi < lo:
+                    raise ValueError("range")
+                await loop.run_in_executor(None, set_setting, g + "_min_bet", lo)
+                await loop.run_in_executor(None, set_setting, g + "_max_bet", hi)
+                msg = "✅ %s ውርርድ ከ%d እስከ %d ብር።\n\n" % (g, lo, hi)
+        elif args[:2] in (["test", "on"], ["test", "off"]):
+            for g in ("chicken", "jet"):
+                await loop.run_in_executor(None, set_setting, g + "_test_label", 1 if args[1] == "on" else 0)
+            msg = "✅ የ«ሙከራ» ምልክት %s።\n\n" % ("በርቷል" if args[1] == "on" else "ጠፍቷል")
+    except ValueError:
+        msg = "⚠️ ትዕዛዙ ትክክል አይደለም።\n\n"
+    arcade_cfg_reset()
+    c = arcade_cfg()
+    day = eth_day_start_utc()
+    with closing(db()) as con:
+        ch = con.execute("SELECT COALESCE(SUM(stake),0), COALESCE(SUM(payout),0), COUNT(*) FROM chicken_games "
+                         "WHERE status IN ('cashed','dead') AND created_at>=?", (day,)).fetchone()
+        jt = con.execute("SELECT COALESCE(SUM(stake),0), COALESCE(SUM(payout),0), COUNT(*) FROM jet_bets "
+                         "WHERE status IN ('cashed','lost') AND created_at>=?", (day,)).fetchone()
+    def line(name, g, r):
+        x = c[g]
+        return ("%s: %s%s · ውርርድ %d-%d ብር · ከፍተኛ ክፍያ %s\n   ዛሬ: %d ጨዋታ · ውርርድ %s · ክፍያ %s · ትርፍ %s ብር\n"
+                % (name, "ክፍት" if x["enabled"] else "ዝግ", " (ሙከራ)" if x["test"] else "", x["min_bet"], x["max_bet"],
+                   money(x["max_payout"]), r[2], money(r[0]), money(r[1]), money(float(r[0]) - float(r[1]))))
+    await update.effective_message.reply_text(
+        msg + "🎮 አርኬድ\n\n" + line("🐔 Chicken Road", "chicken", ch) + line("✈️ Sky Jet", "jet", jt) +
+        "\n/arcade chicken on · /arcade chicken off\n/arcade jet on · /arcade jet off\n/arcade test on · /arcade test off\n"
+        "/arcade chicken bet 2 1000 · /arcade jet bet 2 1000")
+
+
+bot_application.add_handler(CommandHandler("arcade", arcade_command))
+
+
 @app.after_request
 def no_cache(resp):
     # Telegram's WebView caches aggressively: always fetch the newest page/JS/CSS.
@@ -5578,6 +6444,7 @@ def api_miniapp_game():
         return jsonify({
             **bonus_info(),
             **keno_flags(uid),
+            **arcade_flags(uid),
             "round": game_state["round"],
             "phase": game_state["phase"],
             "selection_ends_at": game_state["selection_ends_at"],
@@ -6265,6 +7132,7 @@ start_bot()
 threading.Thread(target=game_loop_worker, daemon=True, name="game-loop").start()
 threading.Thread(target=auto_caller_loop, daemon=True, name="auto-caller").start()
 keno_start()   # v21: Keno round loop
+arcade_start()   # v25: Sky Jet round loop + Chicken Road / Sky Jet tables
 
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", "10000"))
