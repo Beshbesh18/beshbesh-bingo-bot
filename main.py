@@ -29,7 +29,7 @@ from telegram import (
 )
 from telegram.ext import (
     Application, CommandHandler, CallbackQueryHandler, MessageHandler,
-    ContextTypes, filters,
+    ContextTypes, filters, ApplicationHandlerStop, TypeHandler,
 )
 
 # --------------------------- Configuration ---------------------------
@@ -452,8 +452,11 @@ SETTING_DEFAULTS = {
     "keno_max_payout": 30000,          # v21: most one Keno ticket can win (ETB)
     "keno_bet_seconds": 60,           # v21: betting time of one Keno round (seconds)
     "keno_max_tickets": 25,           # v24: most Keno tickets one player may buy in one round
+    "keno_demo_mode": 0,              # v26: 1 = KENO DEMO MODE - open to everybody, play-coins only (never real money), simulated crowd
     "chicken_enabled": 0,             # v25: 1 = Chicken Road is open for the players (the owner can always test it)
     "chicken_test_label": 1,
+    "force_join": 1,                  # v27: 1 = NEW players must join the channel; 2 = everybody; 0 = off (admins are exempt)
+    "force_join_from": 0,             # v27: time (unix) when the rule started - players registered before it are "old players"
     "chicken_min_bet": 2,
     "chicken_max_bet": 1000,
     "chicken_max_payout": 30000,
@@ -1895,6 +1898,181 @@ async def callback_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await query.edit_message_text(TEXT[lang]["language_set"])
 
 
+# ------------------------- v27: FORCE JOIN THE CHANNEL -------------------------
+# Players must be a member of the channel before they can use the bot or the Mini App.
+# REQUIREMENT: the bot must be an ADMINISTRATOR of the channel (Telegram only lets admin bots check members).
+# Safe by design: if Telegram cannot be asked (bot is not admin, network problem) nobody is locked out - the admins
+# get a warning instead. Admins are never blocked. Switch it with /forcejoin on|off.
+FORCE_JOIN_CHANNEL = os.environ.get("FORCE_JOIN_CHANNEL", "@beshbeshboingo").strip()
+FORCE_JOIN_URL = "https://t.me/" + FORCE_JOIN_CHANNEL.lstrip("@")
+_fj_cache = {}                      # user_id -> (is_member, checked_at)
+_fj_setting = {"v": 1, "t": 0.0, "from_str": "9999"}
+_fj_warned = {"t": 0.0}
+
+
+_fj_new_cache = {}                  # user_id -> True if the player registered after the rule started
+
+
+def force_join_mode():
+    """0 = off, 1 = new players only, 2 = everybody."""
+    now = time.time()
+    if now - _fj_setting["t"] > 5:
+        try:
+            v = int(get_setting("force_join"))
+            _fj_setting["v"] = 2 if v >= 2 else (1 if v >= 1 else 0)
+            start = get_setting("force_join_from")
+            if _fj_setting["v"] and not start:
+                start = now                      # the rule starts now: everybody registered until now is an old player
+                set_setting("force_join_from", start)
+            _fj_setting["from_str"] = datetime.fromtimestamp(float(start or 0), timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+        except Exception:
+            logger.exception("force-join settings read failed")
+        _fj_setting["t"] = now
+    return _fj_setting["v"]
+
+
+def force_join_enabled():
+    return bool(force_join_mode()) and bool(FORCE_JOIN_CHANNEL)
+
+
+def fj_required(uid):
+    """Does the rule apply to this player? (mode 1: only players who registered after the rule started)"""
+    mode = force_join_mode()
+    if not mode or not FORCE_JOIN_CHANNEL:
+        return False
+    if mode >= 2:
+        return True
+    c = _fj_new_cache.get(uid)
+    if c is None:
+        row = get_user(uid)
+        c = True if row is None else (str(row["created_at"]) >= _fj_setting.get("from_str", "9999"))
+        _fj_new_cache[uid] = c
+        if len(_fj_new_cache) > 50000:
+            _fj_new_cache.clear()
+    return c
+
+
+async def fj_is_member_async(uid, fresh=False):
+    now = time.time()
+    c = _fj_cache.get(uid)
+    if c and not fresh and ((c[0] and now - c[1] < 600) or ((not c[0]) and now - c[1] < 3)):
+        return c[0]
+    try:
+        m = await bot_application.bot.get_chat_member(FORCE_JOIN_CHANNEL, int(uid))
+        st = str(getattr(m, "status", ""))
+        ok = st in ("creator", "administrator", "member") or (st == "restricted" and bool(getattr(m, "is_member", True)))
+    except Exception as e:
+        logger.warning("force-join check failed for %s: %s", uid, e)
+        if now - _fj_warned["t"] > 3600:
+            _fj_warned["t"] = now
+            try:
+                notify_admins("⚠️ የቻናል አባልነት መረጃ ማግኘት አልተቻለም። ቦቱ የ %s ቻናል አድሚን (administrator) መሆኑን ያረጋግጡ።\nእስከዚያ ድረስ ተጫዋቾች አይታገዱም።" % FORCE_JOIN_CHANNEL)
+            except Exception:
+                pass
+        return True   # fail open: never lock the players out because of a technical problem
+    _fj_cache[uid] = (ok, now)
+    if len(_fj_cache) > 50000:
+        _fj_cache.clear()
+    return ok
+
+
+def fj_is_member(uid):
+    """Same check for the Flask threads."""
+    try:
+        return asyncio.run_coroutine_threadsafe(fj_is_member_async(uid), bot_loop).result(timeout=8)
+    except Exception:
+        logger.warning("force-join check timed out for %s", uid)
+        return True
+
+
+def fj_markup(uid):
+    return InlineKeyboardMarkup([
+        [InlineKeyboardButton(L(uid, "📢 ቻናሉን ተቀላቀል", "📢 Join the channel"), url=FORCE_JOIN_URL)],
+        [InlineKeyboardButton(L(uid, "✅ ተቀላቀልኩ", "✅ I joined"), callback_data="fj:check")],
+    ])
+
+
+def fj_text(uid):
+    return L(uid, "📢 ቦቱን ለመጠቀም መጀመሪያ ቻናሉን ይቀላቀሉ።\nአዳዲስ ቦነሶች እና ማስታወቂያዎች እዚያ ይለጠፋሉ።\n\nከተቀላቀሉ በኋላ «✅ ተቀላቀልኩ» ይጫኑ።",
+             "📢 Please join our channel first to use the bot.\nNew bonuses and announcements are posted there.\n\nAfter joining, tap «✅ I joined».")
+
+
+async def force_join_gate(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Runs before every other handler (group -1)."""
+    if not force_join_enabled():
+        return
+    user, chat = update.effective_user, update.effective_chat
+    if not user or user.is_bot or user.id in ADMIN_IDS or not chat or chat.type != "private":
+        return
+    if not fj_required(user.id):
+        return
+    q = update.callback_query
+    if q is not None and q.data == "fj:check":
+        if await fj_is_member_async(user.id, fresh=True):
+            try:
+                await q.answer("✅")
+            except Exception:
+                pass
+            try:
+                await q.message.delete()
+            except Exception:
+                pass
+            await start(update, context)
+        else:
+            try:
+                await q.answer(L(user.id, "ገና አልተቀላቀሉም። ቻናሉን ተቀላቅለው እንደገና ይሞክሩ።", "You have not joined yet. Join the channel and try again."), show_alert=True)
+            except Exception:
+                pass
+        raise ApplicationHandlerStop
+    if await fj_is_member_async(user.id):
+        return
+    msg = update.effective_message
+    # keep the invite link of a brand-new player (/start ref_123) so the inviter is not lost
+    try:
+        text = (msg.text or "") if msg else ""
+        if text.startswith("/start ref_") and get_user(user.id) is None:
+            ensure_user(user.id, user.username, user.first_name)
+            set_referrer(user.id, text.split("ref_", 1)[1].split()[0])
+    except Exception:
+        logger.exception("force-join referral save failed")
+    try:
+        if q is not None:
+            await q.answer()
+        if msg:
+            await msg.reply_text(fj_text(user.id), reply_markup=fj_markup(user.id))
+    except Exception:
+        logger.exception("force-join prompt failed")
+    raise ApplicationHandlerStop
+
+
+async def forcejoin_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """/forcejoin            - status
+    /forcejoin on | all | off - on = only NEW players must join, all = everybody, off = nobody (admins are never blocked)"""
+    uid = update.effective_user.id
+    if uid not in ADMIN_IDS:
+        await update.effective_message.reply_text("\U0001f6ab Unauthorized.")
+        return
+    args = [str(a).lower() for a in (getattr(context, "args", None) or [])]
+    loop = asyncio.get_running_loop()
+    msg = ""
+    if args[:1] in (["on"], ["all"], ["off"]):
+        await loop.run_in_executor(None, set_setting, "force_join", {"on": 1, "all": 2, "off": 0}[args[0]])
+        _fj_setting["t"] = 0.0
+        msg = "✅ ቻናል ማስገደድ %s።\n\n" % {"on": "ለአዲስ ተጫዋቾች ብቻ በርቷል", "all": "ለሁሉም ተጫዋቾች በርቷል", "off": "ጠፍቷል"}[args[0]]
+    try:
+        await context.bot.get_chat_member(FORCE_JOIN_CHANNEL, uid)
+        can = "✅ ቦቱ የቻናሉ አድሚን ነው (አባልነትን መፈተሽ ይችላል)"
+    except Exception as e:
+        can = "❌ ቦቱ የቻናሉ አድሚን አይደለም ወይም ቻናሉ አልተገኘም: %s" % e
+    _fj_setting["t"] = 0.0
+    mode = force_join_mode()
+    state = {0: "ጠፍቷል ⛔", 1: "ለአዲስ ተጫዋቾች ብቻ ✅", 2: "ለሁሉም ተጫዋቾች ✅"}[mode]
+    await update.effective_message.reply_text(
+        msg + "📢 ቻናል: %s\nማስገደድ: %s\n%s\n\n/forcejoin on (አዲስ ብቻ)  ·  /forcejoin all (ሁሉም)  ·  /forcejoin off" % (FORCE_JOIN_CHANNEL, state, can))
+
+
+bot_application.add_handler(TypeHandler(Update, force_join_gate), group=-1)
+bot_application.add_handler(CommandHandler("forcejoin", forcejoin_command))
 bot_application.add_handler(CommandHandler("start", start))
 bot_application.add_handler(CommandHandler("restart", start))
 bot_application.add_handler(MessageHandler(filters.CONTACT, handle_contact))
@@ -1928,6 +2106,23 @@ def validate_telegram_init_data(init_data):
     except Exception:
         logger.exception("Failed to validate initData")
         return None
+
+
+@app.before_request
+def force_join_api_gate():
+    """v27: the Mini App API also needs the channel membership (the Mini App shows a "join" screen)."""
+    if not request.path.startswith("/api/miniapp/") or request.method == "OPTIONS":
+        return None
+    if not force_join_enabled():
+        return None
+    data = validate_telegram_init_data(request.headers.get("X-Telegram-Init-Data", ""))
+    if not data:
+        return None
+    uid = int(data["id"])
+    if uid in ADMIN_IDS or not fj_required(uid) or fj_is_member(uid):
+        return None
+    return jsonify({"error": "Join the channel first · ቻናሉን መጀመሪያ ይቀላቀሉ",
+                    "need_join": True, "channel_url": FORCE_JOIN_URL}), 403
 
 
 def api_user():
@@ -3287,6 +3482,16 @@ INDEX_HTML = r"""<!doctype html>
 </section>
 
 <section class="keno-section" id="keno-section" style="display:none;">
+  <div id="k-demo-banner" style="display:none;background:#7a4b00;color:#fff3d6;border-radius:10px;padding:6px 10px;margin-bottom:8px;font-size:13px;text-align:center"></div>
+  <div id="k-demo-modal" style="display:none;position:fixed;left:0;top:0;right:0;bottom:0;background:rgba(0,0,0,.75);z-index:9999;align-items:center;justify-content:center">
+    <div style="background:#10241b;border:1px solid #1f3a2e;border-radius:14px;padding:16px;width:88%;max-width:340px;color:#e8f3ec">
+      <b>🎮 ሙከራ ዲፖዚት / Demo deposit</b>
+      <p style="font-size:12px;opacity:.85;margin:6px 0">የጨዋታ ሳንቲም ብቻ ነው፤ እውነተኛ ብር አይደለም። Play-coins only, not real money.</p>
+      <input type="number" id="kd-amt" placeholder="መጠን / Amount" style="width:100%;margin:4px 0;padding:8px;border-radius:8px;border:1px solid #1f3a2e;background:#0e1613;color:#fff">
+      <input type="text" id="kd-ref" maxlength="40" placeholder="ትራንዛክሽን ID (ማንኛውም ፊደል) / Any ID" style="width:100%;margin:4px 0;padding:8px;border-radius:8px;border:1px solid #1f3a2e;background:#0e1613;color:#fff">
+      <div style="display:flex;gap:8px;margin-top:8px"><button type="button" id="kd-send" class="primary-btn" style="flex:1">ላክ / Send</button><button type="button" id="kd-cancel" class="primary-btn" style="flex:1;background:#6b7280">ዝጋ / Close</button></div>
+    </div>
+  </div>
   <div class="kn-top">
     <div class="kn-logo"><span class="kn-lg1">KE</span><span class="kn-lg2">NO</span> <em id="k-test" class="test-badge">TEST</em> <button type="button" id="k-lang" class="kn-lang">EN</button> <button type="button" id="k-dep" class="kn-lang kn-dep">+</button> <button type="button" id="k-menu" class="kn-lang kn-menu">&#9776;</button></div>
     <div class="kn-bal"><small id="k-l-bal">Balance</small><b id="k-bal">0.00</b><small id="k-bonus" style="display:none"></small></div>
@@ -3453,8 +3658,9 @@ ADMIN_HTML = r"""<!doctype html><html lang="am"><head><meta charset="utf-8"><met
 <div class="grid2"><div>ኬኖ ለተጫዋቾች (1 = ክፍት፣ 0 = ዝግ — እርስዎ ሁልጊዜ ማየት ይችላሉ)<input type="number" id="kn-en" step="1" min="0" max="1"></div><div>«ሙከራ» ምልክት (1 = አሳይ፣ 0 = ደብቅ)<input type="number" id="kn-test" step="1" min="0" max="1"></div></div>
 <div class="grid2"><div>ዝቅተኛ ውርርድ (ብር)<input type="number" id="kn-min" step="1" min="1"></div><div>ከፍተኛ ውርርድ (ብር)<input type="number" id="kn-max" step="1" min="1"></div></div>
 <div class="grid2"><div>ከፍተኛ ክፍያ በአንድ ትኬት (ብር)<input type="number" id="kn-mp" step="1" min="1"></div><div>የውርርድ ጊዜ በዙር (ሰከንድ 10-120)<input type="number" id="kn-sec" step="1" min="10" max="120"></div></div>
-<div class="grid2"><div>ከፍተኛ ትኬት በአንድ ተጫዋች በዙር (1-100)<input type="number" id="kn-tk" step="1" min="1" max="100"></div><div></div></div>
+<div class="grid2"><div>ከፍተኛ ትኬት በአንድ ተጫዋች በዙር (1-100)<input type="number" id="kn-tk" step="1" min="1" max="100"></div><div>🎮 የሙከራ ሞድ (1 = አብራ፣ 0 = አጥፋ — ለሁሉም ክፍት፣ የሙከራ ሳንቲም ብቻ፣ እውነተኛ ብር አይነካም)<input type="number" id="kn-fun" step="1" min="0" max="1"></div></div>
 <button id="kn-save" class="primary-btn">💾 አስቀምጥ</button>
+<div id="kn-demo-dep"></div>
 <h3 style="margin:14px 0 4px">📋 የክፍያ ሠንጠረዥ</h3>
 <div class="eth">{"ቁጥር": {"ስንት ሲገጥም": እጥፍ}} — ለምሳሌ "3": {"2": 2, "3": 50} ማለት 3 ቁጥር ሲመረጥ 2 ሲገጥም 2 እጥፍ፣ 3 ሲገጥም 50 እጥፍ። ያልተጻፈ ምንም አይከፍልም።</div>
 <textarea id="kn-pt" rows="12" style="width:100%;font-family:monospace;font-size:12px"></textarea>
@@ -3856,8 +4062,25 @@ async function api(path, method = 'GET', body = null) {
   if (body) o.body = JSON.stringify(body);
   const r = await fetch(path, o);
   const d = await r.json().catch(() => ({ error: 'Error' }));
-  if (!r.ok) throw Error(d.error || 'Failed');
+  if (!r.ok) {
+    if (d.need_join) return showJoinGate(d.channel_url);
+    throw Error(d.error || 'Failed');
+  }
   return d;
+}
+let joinGatePromise = null;
+function showJoinGate(url) {
+  if (joinGatePromise) return joinGatePromise;
+  joinGatePromise = new Promise(() => {});   // the Mini App stays on this screen until the player joins
+  const d = document.createElement('div');
+  d.style.cssText = 'position:fixed;left:0;top:0;right:0;bottom:0;background:#0b1511;z-index:100000;display:flex;align-items:center;justify-content:center;padding:20px;text-align:center;color:#e8f3ec;font-family:sans-serif';
+  d.innerHTML = '<div style="max-width:340px"><div style="font-size:46px">📢</div><h2 style="margin:10px 0">ቻናሉን ይቀላቀሉ<br><small style="opacity:.8">Join our channel</small></h2><p style="opacity:.85;font-size:14px">ቦቱን ለመጠቀም መጀመሪያ ቻናላችንን ይቀላቀሉ።<br>Please join the channel to continue.</p>' +
+    '<button id="jg-join" style="width:100%;padding:12px;margin:8px 0;border:0;border-radius:10px;background:#1f8a5b;color:#fff;font-size:16px">📢 ቻናሉን ተቀላቀል / Join</button>' +
+    '<button id="jg-done" style="width:100%;padding:12px;border:0;border-radius:10px;background:#2b3a33;color:#fff;font-size:16px">✅ ተቀላቀልኩ / I joined</button></div>';
+  document.body.appendChild(d);
+  document.getElementById('jg-join').onclick = () => { const tg = window.Telegram && window.Telegram.WebApp; if (tg && tg.openTelegramLink) tg.openTelegramLink(url); else window.open(url, '_blank'); };
+  document.getElementById('jg-done').onclick = () => location.reload();
+  return joinGatePromise;
 }
 
 let depKey = null;
@@ -4443,6 +4666,9 @@ function kenoRender() {
   const bnEl = kEl('k-bonus'); if (Number(s.bonus) > 0) { bnEl.style.display = 'block'; bnEl.textContent = kT('bonusn', kFmt(s.bonus)); } else bnEl.style.display = 'none';
   kEl('k-round').textContent = '#' + s.round;
   kEl('k-test').style.display = s.test ? 'inline-block' : 'none';
+  { const bn = kEl('k-demo-banner'); bn.style.display = s.demo ? 'block' : 'none';
+    if (s.demo) bn.textContent = (kLang === 'am' ? '🎮 ሙከራ ሞድ — የጨዋታ ሳንቲም ብቻ፣ እውነተኛ ብር አይደለም' : '🎮 DEMO MODE — play-coins only, not real money') + (s.demo_pending ? ' · ⏳ ' + s.demo_pending : '');
+    kEl('k-l-bal').textContent = s.demo ? (kLang === 'am' ? 'ሙከራ ሳንቲም' : 'Demo coins') : kT('bal'); }
   const timer = kEl('k-timer'), st = kEl('k-status');
   st.className = 'kn-status';
   if (s.phase === 'betting') {
@@ -4511,12 +4737,12 @@ function kenoRender() {
   betBtn.disabled = kBusy || s.phase !== 'betting' || k < 1 || !okStake || (s.tickets || []).length >= s.max_tickets;
 
   // GAME tab: everybody's tickets
-  const sig = s.round + '|' + s.phase + '|' + rev + '|' + s.all_total + '|' + (s.tickets || []).length + '|' + ((s.all_tickets[0] || {}).id || 0);
+  const sig = s.round + '|' + s.phase + '|' + rev + '|' + s.all_total + '|' + (s.crowd || 0) + '|' + (s.tickets || []).length + '|' + ((s.all_tickets[0] || {}).id || 0);
   if (sig !== kSig) {
     kSig = sig;
     const mine = (s.tickets || []).map((t, i) => Object.assign({ mine: true, name: '', no: i + 1 }, t)).reverse();
     const others = (s.all_tickets || []).filter(t => !t.mine);
-    kEl('k-all').textContent = kT('all', s.all_total);
+    kEl('k-all').textContent = kT('all', s.all_total) + (s.fun ? ' · 👥 ' + s.crowd + ' ' + (kLang === 'am' ? 'ተጫዋች' : 'players') + ' (' + (kLang === 'am' ? 'ሙከራ' : 'demo') + ')' : '');
     kEl('k-my').textContent = kT('my', mine.length);
     const list = mine.concat(others);
     kEl('k-tickets').innerHTML = list.length ? list.map(t => kTicketHtml(t, drawn, s.phase)).join('') : '<div class="kn-sub">' + kT('nobets') + '</div>';
@@ -4585,7 +4811,14 @@ function kenoShowHelp(tabName) {
 }
 kEl('k-help').onclick = () => kenoShowHelp('rules');
 kEl('k-menu').onclick = () => kenoShowHelp('rules');
-kEl('k-dep').onclick = () => switchTab('wallet');
+kEl('k-dep').onclick = () => { if (kstate && kstate.demo) kEl('k-demo-modal').style.display = 'flex'; else switchTab('wallet'); };
+kEl('kd-cancel').onclick = () => { kEl('k-demo-modal').style.display = 'none'; };
+kEl('kd-send').onclick = async () => {
+  const amt = parseInt(kEl('kd-amt').value, 10), ref = kEl('kd-ref').value.trim();
+  if (!(amt > 0) || ref.length < 3) { toast(kLang === 'am' ? 'መጠንና ID ያስገቡ' : 'Enter amount and an ID'); return; }
+  try { const d = await api('/api/miniapp/keno/demo/deposit', 'POST', { amount: amt, ref: ref }); toast(d.message || 'OK'); kEl('k-demo-modal').style.display = 'none'; kEl('kd-amt').value = ''; kEl('kd-ref').value = ''; kenoRefresh(); }
+  catch (e) { toast(e.message || 'Error'); }
+};
 kEl('k-lang').onclick = () => { kLang = kLang === 'en' ? 'am' : 'en'; try { localStorage.setItem('kn_lang', kLang); } catch (e) {} kenoApplyLang(); Object.keys(kTabData).forEach(n => kenoRenderTab(n)); kenoRender(); };
 kenoApplyLang();
 kEl('k-tabs').onclick = e => {
@@ -5201,21 +5434,28 @@ async function loadKeno() {
     const d = await r.json(), s = d.settings;
     const set = (id, v) => { const e = document.getElementById(id); if (e && document.activeElement !== e) e.value = v; };
     set('kn-en', s.keno_enabled); set('kn-test', s.keno_test_label); set('kn-min', s.keno_min_bet);
-    set('kn-max', s.keno_max_bet); set('kn-mp', s.keno_max_payout); set('kn-sec', s.keno_bet_seconds); set('kn-tk', s.keno_max_tickets);
+    set('kn-max', s.keno_max_bet); set('kn-mp', s.keno_max_payout); set('kn-sec', s.keno_bet_seconds); set('kn-tk', s.keno_max_tickets); set('kn-fun', s.keno_demo_mode);
     const line = (t, a) => `${t}: ትኬት <b>${a.tickets}</b> · ተጫዋች <b>${a.players}</b> · ውርርድ <b>${birr(a.stake)}</b> · ክፍያ <b>${birr(a.payout)}</b> · የእርስዎ ድርሻ <b>${birr(a.stake - a.payout)}</b> ብር`;
     document.getElementById('kn-stats').innerHTML =
       `<p>${line('ዛሬ', d.today)}</p><p>${line('ጠቅላላ', d.total)}</p>` +
       `<p>ተጫዋቾች ወደ ኪሳቸው የሚመለስ (RTP): ${d.rtp.map(x => x.picks + '→' + x.rtp + '%').join(' · ')}</p>`;
+    document.getElementById('kn-demo-dep').innerHTML = (d.demo_pending || []).length
+      ? '<h3 style="margin:10px 0 4px">🎮 የሙከራ ዲፖዚት ጥያቄዎች</h3>' + d.demo_pending.map(x =>
+        `<div class="req"><b>${x.user}</b> · ${birr(x.amount)} ሳንቲም · ID: ${String(x.ref).replace(/[<>&]/g, '')}<br><button class="primary-btn" onclick="kenoDemoDecide(${x.id}, 'approve')">✅ አጽድቅ</button> <button class="primary-btn" style="background:#6b7280" onclick="kenoDemoDecide(${x.id}, 'reject')">❌ ውድቅ</button></div>`).join('')
+      : '';
     const pt = document.getElementById('kn-pt');
     if (pt && document.activeElement !== pt && !pt.dataset.dirty) pt.value = JSON.stringify(d.paytable, null, 1);
     document.getElementById('kn-rounds').innerHTML = (d.rounds || []).map(x =>
       `<div class="req"><b>ዙር #${x.round}</b> <span>ትኬት ${x.tickets} · ተጫዋች ${x.players} · ውርርድ ${birr(x.stake)} · ክፍያ ${birr(x.payout)}</span><p>${x.draw.slice().sort((a, b) => a - b).join(' · ')}</p></div>`).join('');
   } catch (e) {}
 }
+async function kenoDemoDecide(id, act) {
+  if (await postJson('/api/admin/keno/demo/' + id + '/' + act, {})) loadKeno();
+}
 document.getElementById('kn-save').onclick = async () => {
   const v = id => Number(document.getElementById(id).value || 0);
   const ok = await postJson('/api/admin/setting', {keno_enabled: v('kn-en'), keno_test_label: v('kn-test'), keno_min_bet: v('kn-min'),
-    keno_max_bet: v('kn-max'), keno_max_payout: v('kn-mp'), keno_bet_seconds: v('kn-sec'), keno_max_tickets: v('kn-tk')});
+    keno_max_bet: v('kn-max'), keno_max_payout: v('kn-mp'), keno_bet_seconds: v('kn-sec'), keno_max_tickets: v('kn-tk'), keno_demo_mode: v('kn-fun')});
   if (ok) { alert('ተቀምጧል ✅'); loadKeno(); }
 };
 document.getElementById('kn-pt').oninput = () => { document.getElementById('kn-pt').dataset.dirty = '1'; };
@@ -5301,6 +5541,31 @@ def keno_init_tables():
             payout REAL NOT NULL DEFAULT 0,
             created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
         );
+        CREATE TABLE IF NOT EXISTS keno_demo_tickets (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            round_no INTEGER NOT NULL,
+            user_id INTEGER NOT NULL,
+            picks TEXT NOT NULL,
+            stake REAL NOT NULL,
+            hits INTEGER NOT NULL DEFAULT 0,
+            multiplier REAL NOT NULL DEFAULT 0,
+            payout REAL NOT NULL DEFAULT 0,
+            status TEXT NOT NULL DEFAULT 'open',
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE INDEX IF NOT EXISTS idx_keno_demo_round ON keno_demo_tickets(round_no, user_id);
+        CREATE TABLE IF NOT EXISTS keno_demo_wallet (
+            user_id INTEGER PRIMARY KEY,
+            coins REAL NOT NULL DEFAULT 0
+        );
+        CREATE TABLE IF NOT EXISTS keno_demo_deposits (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            amount REAL NOT NULL,
+            ref TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'pending',
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
         """)
         con.commit()
         try:   # v24: the part of the Play wallet that came from bonuses (cannot be used on Keno)
@@ -5368,6 +5633,7 @@ def keno_cfg():
             "max_payout": max(1.0, float(setting_con(con, "keno_max_payout"))),
             "bet_seconds": min(120, max(10, int(setting_con(con, "keno_bet_seconds")))),
             "max_tickets": min(100, max(1, int(setting_con(con, "keno_max_tickets")))),
+            "demo": setting_con(con, "keno_demo_mode") >= 1,
         }
     _keno_cfg_cache["v"] = v
     _keno_cfg_cache["t"] = now
@@ -5382,8 +5648,8 @@ def keno_flags(uid):
     """Added to the bingo game model: does this player see the Keno tab / lobby?"""
     try:
         cfg = keno_cfg()
-        visible = bool(cfg["enabled"] or int(uid) in ADMIN_IDS)
-        return {"keno_visible": visible, "keno_test": bool(cfg["test"])}
+        visible = bool(cfg["enabled"] or cfg["demo"] or int(uid) in ADMIN_IDS)
+        return {"keno_visible": visible, "keno_test": bool(cfg["test"] or cfg["demo"])}
     except Exception:
         return {"keno_visible": False, "keno_test": False}
 
@@ -5427,6 +5693,14 @@ def keno_recover():
                     con.execute("UPDATE users SET %s=%s+? WHERE user_id=?" % (col, col),
                                 (float(t["stake"]), int(t["user_id"])))
                     con.execute("UPDATE keno_tickets SET status='refunded' WHERE id=?", (t["id"],))
+            for t in con.execute("SELECT * FROM keno_demo_tickets WHERE status IN ('open','drawn')").fetchall():   # v26 demo coins
+                if t["status"] == "drawn":
+                    if float(t["payout"]) > 0:
+                        con.execute("UPDATE keno_demo_wallet SET coins=coins+? WHERE user_id=?", (float(t["payout"]), int(t["user_id"])))
+                    con.execute("UPDATE keno_demo_tickets SET status='paid' WHERE id=?", (t["id"],))
+                else:
+                    con.execute("UPDATE keno_demo_wallet SET coins=coins+? WHERE user_id=?", (float(t["stake"]), int(t["user_id"])))
+                    con.execute("UPDATE keno_demo_tickets SET status='refunded' WHERE id=?", (t["id"],))
             con.commit()
     except Exception:
         logger.exception("keno_recover failed")
@@ -5436,6 +5710,8 @@ def keno_place_bet(uid, picks, stake):
     """Returns (True, message) or (False, error message). The stake leaves the Play wallet first, then the Win wallet."""
     uid = int(uid)
     cfg = keno_cfg()
+    if cfg["demo"]:
+        return keno_demo_place_bet(uid, picks, stake, cfg)
     if not (cfg["enabled"] or uid in ADMIN_IDS):
         return False, "ኬኖ ገና አልተከፈተም"
     try:
@@ -5484,7 +5760,7 @@ def keno_close_round(now):
     rno = keno_state["round"]
     with closing(db()) as con:
         tickets = con.execute("SELECT * FROM keno_tickets WHERE round_no=? AND status='open'", (rno,)).fetchall()
-    if not tickets and not cfg["enabled"]:   # nobody bet and Keno is closed for players: no draw, wait again
+    if not tickets and not cfg["enabled"] and not cfg["demo"]:   # nobody bet and Keno is closed for players: no draw, wait again
         keno_state["bet_ends_at"] = now + cfg["bet_seconds"]
         return
     draw = _keno_rng.sample(range(1, KENO_POOL + 1), KENO_DRAWN)
@@ -5503,6 +5779,13 @@ def keno_close_round(now):
             total_stake += float(t["stake"])
             total_pay += pay
             players.add(int(t["user_id"]))
+        for t in con.execute("SELECT * FROM keno_demo_tickets WHERE round_no=? AND status='open'", (rno,)).fetchall():   # v26 demo
+            picks = json.loads(t["picks"])
+            hits = len(dset.intersection(picks))
+            mult = keno_multiplier(len(picks), hits)
+            pay = round(min(float(t["stake"]) * mult, cfg["max_payout"]), 2) if mult > 0 else 0.0
+            con.execute("UPDATE keno_demo_tickets SET hits=?, multiplier=?, payout=?, status='drawn' WHERE id=?",
+                        (hits, mult, pay, t["id"]))
         con.execute("INSERT INTO keno_rounds(round_no, draw, tickets, players, stake, payout) VALUES(?,?,?,?,?,?)",
                     (rno, json.dumps(draw), len(tickets), len(players), total_stake, total_pay))
         if rno % 200 == 0:   # keep the round history small (the money records in keno_tickets are never deleted)
@@ -5520,6 +5803,10 @@ def keno_settle(rno):
                 con.execute("UPDATE users SET win_credits=win_credits+? WHERE user_id=?",
                             (float(t["payout"]), int(t["user_id"])))
             con.execute("UPDATE keno_tickets SET status='paid' WHERE id=?", (t["id"],))
+        for t in con.execute("SELECT id, user_id, payout FROM keno_demo_tickets WHERE round_no=? AND status='drawn'", (rno,)).fetchall():
+            if float(t["payout"]) > 0:
+                con.execute("UPDATE keno_demo_wallet SET coins=coins+? WHERE user_id=?", (float(t["payout"]), int(t["user_id"])))
+            con.execute("UPDATE keno_demo_tickets SET status='paid' WHERE id=?", (t["id"],))
         con.commit()
 
 
@@ -5591,6 +5878,117 @@ def keno_round_tickets(rno):
     return rows, int(total)
 
 
+
+# ===== v26: FAMILY FUN MODE (simulated crowd) =====
+# Purely cosmetic: shows a simulated number of players and simulated tickets / big winners so the family
+# can enjoy Keno like a busy room. It NEVER touches any wallet or database row.
+# SAFETY: it is shown ONLY to admins AND ONLY while Keno is closed to the public (keno_enabled = 0).
+# The moment the owner opens Keno for real players, the simulation switches itself off.
+def keno_fun_active(uid, cfg=None):
+    cfg = cfg or keno_cfg()
+    return bool(cfg.get("demo"))
+
+
+def demo_coins(con, uid):
+    row = con.execute("SELECT coins FROM keno_demo_wallet WHERE user_id=?", (int(uid),)).fetchone()
+    return float(row["coins"]) if row else 0.0
+
+
+def keno_demo_place_bet(uid, picks, stake, cfg):
+    """DEMO MODE bet: only play-coins are used. The real wallet (users table) is never touched."""
+    try:
+        picks = sorted({int(x) for x in picks})
+        stake = int(stake)
+    except (TypeError, ValueError):
+        return False, "የተሳሳተ መረጃ"
+    if not (1 <= len(picks) <= KENO_MAX_PICKS):
+        return False, "ከ1 እስከ %d ቁጥር ይምረጡ" % KENO_MAX_PICKS
+    if picks[0] < 1 or picks[-1] > KENO_POOL:
+        return False, "ቁጥሮች ከ1 እስከ %d መሆን አለባቸው" % KENO_POOL
+    if stake < cfg["min_bet"] or stake > cfg["max_bet"]:
+        return False, "ውርርዱ ከ%d እስከ %d መሆን አለበት" % (cfg["min_bet"], cfg["max_bet"])
+    with keno_lock:
+        if keno_state["phase"] != "betting" or time.time() > keno_state["bet_ends_at"] - 1.0:
+            return False, "ውርርድ ተዘግቷል፤ ቀጣዩን ዙር ይጠብቁ"
+        rno = keno_state["round"]
+        with closing(db()) as con:
+            con.execute("BEGIN IMMEDIATE")
+            n = con.execute("SELECT COUNT(*) FROM keno_demo_tickets WHERE round_no=? AND user_id=?", (rno, int(uid))).fetchone()[0]
+            if n >= cfg["max_tickets"]:
+                con.rollback()
+                return False, "በአንድ ዙር እስከ %d ትኬት ብቻ ይቻላል" % cfg["max_tickets"]
+            cur = con.execute("UPDATE keno_demo_wallet SET coins=coins-? WHERE user_id=? AND coins>=?", (stake, int(uid), stake))
+            if not cur.rowcount:
+                con.rollback()
+                return False, "የሙከራ ሳንቲም አልቋል — «+ ዲፖዚት» ን ይጫኑ"
+            con.execute("INSERT INTO keno_demo_tickets(round_no, user_id, picks, stake) VALUES(?,?,?,?)",
+                        (rno, int(uid), json.dumps(picks), float(stake)))
+            con.commit()
+    return True, "✅ (ሙከራ) ውርርድ ተቀምጧል: %d ቁጥር · %d ሳንቲም" % (len(picks), stake)
+
+
+def keno_demo_round_tickets(rno):
+    with closing(db()) as con:
+        rows = [{"id": r["id"], "uid": int(r["user_id"]), "name": keno_mask(None, None, r["user_id"]),
+                 "picks": json.loads(r["picks"]), "stake": r["stake"], "hits": r["hits"], "payout": r["payout"]}
+                for r in con.execute("SELECT * FROM keno_demo_tickets WHERE round_no=? ORDER BY id DESC LIMIT 40", (rno,)).fetchall()]
+        total = con.execute("SELECT COUNT(*) FROM keno_demo_tickets WHERE round_no=?", (rno,)).fetchone()[0]
+    return rows, int(total)
+
+
+def _fun_mask(rng):
+    n = rng.randint(10 ** 8, 10 ** 9 - 1)
+    return str(n)[0] + "***" + str(n)[-1]
+
+
+def keno_fun_crowd(rno, draw, phase, cfg):
+    """(players, total_tickets, fake_ticket_rows) for one round - the same round always gives the same picture."""
+    rng = random.Random(rno * 7919 + 13)
+    players = rng.randint(180, 420)
+    total = int(players * rng.uniform(1.3, 2.1))
+    have_draw = bool(draw) and phase != "betting"
+    dset = set(draw) if have_draw else set()
+    rows = []
+
+    def payout_for(k, hits, stake):
+        m = keno_multiplier(k, hits)
+        return min(round(stake * m, 2), cfg["max_payout"]) if m > 0 else 0
+
+    if have_draw and rng.random() < 0.40:       # a lucky big winner this round
+        k = rng.randint(6, 10)
+        for _ in range(20):
+            h = rng.choice([k, k, k - 1]) if k > 6 else k
+            stake = rng.choice([1000, 1000, 500, 200, 100])
+            pay = payout_for(k, h, stake)
+            if pay >= 5000:
+                break
+        inside = rng.sample(sorted(dset), h)
+        outside = rng.sample([n for n in range(1, KENO_POOL + 1) if n not in dset], k - h)
+        rows.append({"id": -(rno * 100 + 99), "uid": -1, "name": _fun_mask(rng), "picks": sorted(inside + outside),
+                     "stake": stake, "hits": h, "payout": pay})
+    stakes = [5, 5, 10, 10, 10, 20, 20, 50, 50, 100, 200]
+    for i in range(40 - len(rows)):
+        k = rng.randint(1, KENO_MAX_PICKS)
+        picks = sorted(rng.sample(range(1, KENO_POOL + 1), k))
+        stake = rng.choice(stakes)
+        hits = len(dset.intersection(picks)) if have_draw else 0
+        rows.append({"id": -(rno * 100 + i), "uid": -1, "name": _fun_mask(rng), "picks": picks, "stake": stake,
+                     "hits": hits, "payout": payout_for(k, hits, stake) if have_draw else 0})
+    return players, total, rows
+
+
+def keno_fun_leaders(cfg, current_round):
+    """Simulated winners of today for the LEADERS tab (stable during the day)."""
+    rng = random.Random("fun-" + str(eth_day_start_utc()))
+    rows = [{"name": _fun_mask(rng), "stake": 1000, "payout": min(30000, cfg["max_payout"]), "round": max(1, current_round - rng.randint(1, 30))},
+            {"name": _fun_mask(rng), "stake": 1000, "payout": min(20000, cfg["max_payout"]), "round": max(1, current_round - rng.randint(1, 30))}]
+    for _ in range(9):
+        stake = rng.choice([20, 50, 100, 200, 500])
+        rows.append({"name": _fun_mask(rng), "stake": stake, "payout": min(cfg["max_payout"], stake * rng.choice([10, 15, 25, 30, 40, 60])),
+                     "round": max(1, current_round - rng.randint(1, 60))})
+    return rows
+
+
 def keno_stats():
     """How often every number was drawn in the last 100 rounds (cached until a new round is drawn)."""
     with closing(db()) as con:
@@ -5617,20 +6015,30 @@ def api_keno_state():
         return json_error("Unauthorized", 401)
     uid = int(user["id"])
     cfg = keno_cfg()
-    if not (cfg["enabled"] or uid in ADMIN_IDS):
+    if not (cfg["enabled"] or cfg["demo"] or uid in ADMIN_IDS):
         return json_error("ኬኖ ገና አልተከፈተም", 403)
     with keno_lock:
         st = dict(keno_state)
-    all_rows, total = keno_round_tickets(st["round"])
+    fun = keno_fun_active(uid, cfg)
+    crowd = 0
+    if fun:
+        all_rows, total = keno_demo_round_tickets(st["round"])
+        crowd, fun_total, fun_rows = keno_fun_crowd(st["round"], st["draw"], st["phase"], cfg)
+        all_rows = list(all_rows) + fun_rows
+        total = int(total) + fun_total
+    else:
+        all_rows, total = keno_round_tickets(st["round"])
     stats = keno_stats()
     with closing(db()) as con:
         recent = [{"round": r["round_no"], "draw": json.loads(r["draw"])}
                   for r in con.execute("SELECT round_no, draw FROM keno_rounds ORDER BY id DESC LIMIT 1").fetchall()]
         mine = [{"id": r["id"], "picks": json.loads(r["picks"]), "stake": r["stake"], "hits": r["hits"],
                  "payout": r["payout"], "status": r["status"]}
-                for r in con.execute("SELECT * FROM keno_tickets WHERE round_no=? AND user_id=? AND status!='refunded' ORDER BY id",
-                                     (st["round"], uid)).fetchall()]
+                for r in con.execute("SELECT * FROM %s WHERE round_no=? AND user_id=? AND status!='refunded' ORDER BY id" %
+                                     ("keno_demo_tickets" if fun else "keno_tickets"), (st["round"], uid)).fetchall()]
         row = con.execute("SELECT credits, win_credits, bonus_credits FROM users WHERE user_id=?", (uid,)).fetchone()
+        demo_bal = demo_coins(con, uid) if fun else 0.0
+        demo_pend = con.execute("SELECT COUNT(*) FROM keno_demo_deposits WHERE user_id=? AND status='pending'", (uid,)).fetchone()[0] if fun else 0
     cr = float(row["credits"]) if row else 0.0
     wc = float(row["win_credits"]) if row else 0.0
     bn = min(float(row["bonus_credits"] or 0) if row else 0.0, cr)
@@ -5645,9 +6053,9 @@ def api_keno_state():
         "hot": stats["hot"], "cold": stats["cold"],
         "min_bet": cfg["min_bet"], "max_bet": cfg["max_bet"], "max_payout": cfg["max_payout"],
         "max_picks": KENO_MAX_PICKS, "max_tickets": cfg["max_tickets"], "pool": KENO_POOL, "drawn": KENO_DRAWN,
-        "test": bool(cfg["test"]),
+        "test": bool(cfg["test"]) or fun, "fun": fun, "demo": fun, "crowd": crowd, "demo_pending": int(demo_pend),
         "paytable": keno_paytable_json(),
-        "credits": cr, "win_credits": wc, "bonus": round(bn, 2), "keno_balance": round(cr - bn + wc, 2),
+        "credits": cr, "win_credits": wc, "bonus": round(bn, 2), "keno_balance": round(demo_bal if fun else (cr - bn + wc), 2),
     })
 
 
@@ -5659,9 +6067,24 @@ def api_keno_tab(name):
         return json_error("Unauthorized", 401)
     uid = int(user["id"])
     cfg = keno_cfg()
-    if not (cfg["enabled"] or uid in ADMIN_IDS):
+    if not (cfg["enabled"] or cfg["demo"] or uid in ADMIN_IDS):
         return json_error("ኬኖ ገና አልተከፈተም", 403)
+    demo = bool(cfg["demo"])
     with closing(db()) as con:
+        if name == "history" and demo:
+            rows = [{"round": r["round_no"], "picks": json.loads(r["picks"]), "stake": r["stake"], "hits": r["hits"],
+                     "payout": r["payout"], "status": r["status"], "at": r["created_at"],
+                     "draw": (json.loads(r["draw"]) if r["draw"] else [])}
+                    for r in con.execute("SELECT t.*, (SELECT draw FROM keno_rounds x WHERE x.round_no=t.round_no "
+                                         "ORDER BY x.id DESC LIMIT 1) AS draw FROM keno_demo_tickets t "
+                                         "WHERE t.user_id=? AND t.status!='refunded' "
+                                         "ORDER BY t.id DESC LIMIT 40", (uid,)).fetchall()]
+            return jsonify({"rows": rows})
+        if name == "leaders" and demo:
+            rows = [{"name": keno_mask(None, None, r["user_id"]), "stake": r["stake"], "payout": r["payout"], "round": r["round_no"]}
+                    for r in con.execute("SELECT * FROM keno_demo_tickets WHERE status='paid' AND payout>0 AND created_at>=? "
+                                         "ORDER BY payout DESC LIMIT 15", (eth_day_start_utc(),)).fetchall()]
+            return jsonify({"rows": sorted(rows + keno_fun_leaders(cfg, keno_state["round"]), key=lambda r: -r["payout"])[:15]})
         if name == "history":
             rows = [{"round": r["round_no"], "picks": json.loads(r["picks"]), "stake": r["stake"], "hits": r["hits"],
                      "payout": r["payout"], "status": r["status"], "at": r["created_at"],
@@ -5703,6 +6126,58 @@ def api_keno_bet():
     return jsonify({"ok": True, "message": msg})
 
 
+@app.post("/api/miniapp/keno/demo/deposit")
+def api_keno_demo_deposit():
+    """DEMO MODE only: asks for play-coins. Needs the owner's approval. Never touches real money or the real deposit system."""
+    user = api_user()
+    if not user:
+        return json_error("Unauthorized", 401)
+    if not keno_cfg()["demo"]:
+        return json_error("የሙከራ ሞድ ዝግ ነው", 403)
+    b = request.get_json(silent=True) or {}
+    try:
+        amount = int(b.get("amount"))
+    except (TypeError, ValueError):
+        return json_error("መጠን በቁጥር ያስገቡ")
+    ref = re.sub(r"\s+", " ", str(b.get("ref") or "")).strip()[:40]
+    if not (1 <= amount <= 100000):
+        return json_error("መጠኑ ከ1 እስከ 100000 መሆን አለበት")
+    if len(ref) < 3:
+        return json_error("ትራንዛክሽን ID ያስገቡ (ማንኛውም ፊደል)")
+    uid = int(user["id"])
+    with closing(db()) as con:
+        if con.execute("SELECT COUNT(*) FROM keno_demo_deposits WHERE user_id=? AND status='pending'", (uid,)).fetchone()[0] >= 3:
+            return json_error("ከ3 በላይ በመጠበቅ ላይ ያሉ ጥያቄዎች ሊኖሩ አይችሉም")
+        con.execute("INSERT INTO keno_demo_deposits(user_id, amount, ref) VALUES(?,?,?)", (uid, float(amount), ref))
+        con.commit()
+    try:
+        notify_admins("🎮 የኬኖ ሙከራ ዲፖዚት ጥያቄ (የጨዋታ ሳንቲም — እውነተኛ ብር አይደለም)\nተጫዋች: %s · መጠን: %d · ID: %s\nበአድሚን ፓነል → ኬኖ ያጽድቁ።" % (keno_mask(None, None, uid), amount, ref))
+    except Exception:
+        logger.exception("demo deposit notify failed")
+    return jsonify({"ok": True, "message": "ተልኳል ✅ አድሚን እስኪያጸድቅ ይጠብቁ"})
+
+
+@app.post("/api/admin/keno/demo/<int:dep_id>/<action>")
+def admin_keno_demo_decide(dep_id, action):
+    user = api_admin()
+    if not user:
+        return json_error("Admin access denied", 403)
+    if action not in ("approve", "reject"):
+        return json_error("Not found", 404)
+    with closing(db()) as con:
+        con.execute("BEGIN IMMEDIATE")
+        d = con.execute("SELECT * FROM keno_demo_deposits WHERE id=? AND status='pending'", (dep_id,)).fetchone()
+        if not d:
+            con.rollback()
+            return json_error("ጥያቄው አልተገኘም ወይም ተወስኗል")
+        if action == "approve":
+            con.execute("INSERT OR IGNORE INTO keno_demo_wallet(user_id, coins) VALUES(?,0)", (int(d["user_id"]),))
+            con.execute("UPDATE keno_demo_wallet SET coins=coins+? WHERE user_id=?", (float(d["amount"]), int(d["user_id"])))
+        con.execute("UPDATE keno_demo_deposits SET status=? WHERE id=?", ("approved" if action == "approve" else "rejected", dep_id))
+        con.commit()
+    return jsonify({"ok": True})
+
+
 @app.get("/api/admin/keno")
 def admin_keno():
     user = api_admin()
@@ -5720,7 +6195,10 @@ def admin_keno():
                    "stake": r["stake"], "payout": r["payout"]}
                   for r in con.execute("SELECT * FROM keno_rounds ORDER BY id DESC LIMIT 12").fetchall()]
         settings = {k: setting_con(con, k) for k in SETTING_DEFAULTS}
-    return jsonify({"today": today, "total": total, "rounds": rounds, "settings": settings,
+    with closing(db()) as con:
+        demo_pending = [{"id": r["id"], "user": keno_mask(None, None, r["user_id"]), "uid": int(r["user_id"]), "amount": r["amount"], "ref": r["ref"], "at": r["created_at"]}
+                        for r in con.execute("SELECT * FROM keno_demo_deposits WHERE status='pending' ORDER BY id LIMIT 30").fetchall()]
+    return jsonify({"today": today, "total": total, "rounds": rounds, "settings": settings, "demo_pending": demo_pending,
                     "rtp": keno_rtp_table(), "phase": keno_state["phase"], "round": keno_state["round"],
                     "paytable": keno_paytable_json()})
 
