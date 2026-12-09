@@ -260,6 +260,14 @@ def init_db():
             key TEXT PRIMARY KEY,
             value TEXT NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS lobby_ads (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            text TEXT NOT NULL DEFAULT '',
+            image BLOB,
+            mime TEXT NOT NULL DEFAULT 'image/jpeg',
+            active INTEGER NOT NULL DEFAULT 1,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
         CREATE TABLE IF NOT EXISTS claim_bonuses (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             name TEXT NOT NULL DEFAULT '',
@@ -514,15 +522,51 @@ def winners_cents(pool_cents, pct):
     return int(pool_cents * (100.0 - float(pct)) / 100.0 + 1e-9)
 
 
-def card_ranking():
+RANK_WEEK_START_HOUR = 6   # the Rank week starts Monday 12 ሰዓት ጥዋት (Ethiopian clock) = 06:00 Addis Ababa time
+
+
+def rank_week_bounds(now_utc=None):
+    """(start, end) of the current Rank week as UTC 'YYYY-MM-DD HH:MM:SS' strings, plus the previous week's
+    start. The week runs Monday 06:00 (Addis time) to the next Monday 06:00."""
+    now_utc = now_utc or datetime.now(timezone.utc).replace(tzinfo=None)
+    addis = now_utc + timedelta(hours=3)
+    shifted = addis - timedelta(hours=RANK_WEEK_START_HOUR)
+    monday = (shifted - timedelta(days=shifted.weekday())).replace(hour=0, minute=0, second=0, microsecond=0)
+    start_addis = monday + timedelta(hours=RANK_WEEK_START_HOUR)
+    start_utc = start_addis - timedelta(hours=3)
+    return start_utc, start_utc + timedelta(days=7), start_utc - timedelta(days=7)
+
+
+def _ts(dt):
+    return dt.strftime("%Y-%m-%d %H:%M:%S")
+
+
+def card_ranking(start=None, end=None):
     """Players ranked by the number of cards they played (finished rounds; refunded rounds and the admins
-    are left out). Returns [(user_id, cards)] best first; a tie is won by who started playing first."""
+    are left out). By default only THIS WEEK counts (it starts again every Monday 12 ሰዓት ጥዋት).
+    Returns [(user_id, cards)] best first; a tie is won by who started playing first."""
+    if start is None and end is None:
+        wk_start, wk_end, _prev = rank_week_bounds()
+        start, end = wk_start, wk_end
+    where, args = "r.status!='refunded'", []
+    if start is not None:
+        where += " AND r.created_at>=?"
+        args.append(_ts(start))
+    if end is not None:
+        where += " AND r.created_at<?"
+        args.append(_ts(end))
     with closing(db()) as con:
         rows = con.execute(
             "SELECT rp.user_id AS uid, SUM(rp.cards) AS total FROM round_players rp "
-            "JOIN rounds r ON r.id=rp.round_id WHERE r.status!='refunded' "
-            "GROUP BY rp.user_id HAVING total>0 ORDER BY total DESC, MIN(rp.id) ASC").fetchall()
+            "JOIN rounds r ON r.id=rp.round_id WHERE " + where + " "
+            "GROUP BY rp.user_id HAVING total>0 ORDER BY total DESC, MIN(rp.id) ASC", args).fetchall()
     return [(int(r["uid"]), int(r["total"])) for r in rows if int(r["uid"]) not in ADMIN_IDS]
+
+
+def rank_last_week(limit=3):
+    """Top players of the week that just ended: [(user_id, cards)]."""
+    wk_start, _wk_end, prev_start = rank_week_bounds()
+    return card_ranking(prev_start, wk_start)[:limit]
 
 
 init_db()
@@ -1665,7 +1709,7 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await send_invite(update, context, user.id)
     elif msg in (t["rank"], "\U0001f3c6 \u12f0\u1228\u1303", "\U0001f3c6 Rank"):
         ranking = await asyncio.get_running_loop().run_in_executor(None, card_ranking)
-        lines = [L(user.id, "\U0001f3c6 \u12a8\u134d\u1270\u129b 10 \u1270\u132b\u12cb\u127e\u127d (\u1260\u12ab\u122d\u12f5 \u1265\u12db\u1275)", "\U0001f3c6 Top 10 players (by number of cards)")]
+        lines = [L(user.id, "\U0001f3c6 \u12a8\u134d\u1270\u129b 10 \u1270\u132b\u12cb\u127e\u127d \u2014 \u12e8\u12da\u1205 \u1233\u121d\u1295\u1275 (\u1260\u12ab\u122d\u12f5 \u1265\u12db\u1275)", "\U0001f3c6 Top 10 players (by number of cards)")]
         for i, (ruid, cards) in enumerate(ranking[:RANK_SIZE], 1):
             lines.append(L(user.id, "%d. %s \u2014 %d \u12ab\u122d\u12f6\u127d", "%d. %s \u2014 %d cards") % (i, display_name(ruid), cards))
         if len(lines) == 1:
@@ -2073,6 +2117,102 @@ async def forcejoin_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 bot_application.add_handler(TypeHandler(Update, force_join_gate), group=-1)
 bot_application.add_handler(CommandHandler("forcejoin", forcejoin_command))
+# ---------------- Lobby ads (sliding banners at the top of the lobby) ----------------
+MAX_LOBBY_ADS = 8
+
+
+def ads_add(text, image=None, mime="image/jpeg"):
+    with closing(db()) as con:
+        cur = con.execute("INSERT INTO lobby_ads(text, image, mime) VALUES(?,?,?)", (text or "", image, mime))
+        new_id = cur.lastrowid
+        # keep only the newest MAX_LOBBY_ADS active ads
+        con.execute("UPDATE lobby_ads SET active=0 WHERE active=1 AND id NOT IN "
+                    "(SELECT id FROM lobby_ads WHERE active=1 ORDER BY id DESC LIMIT ?)", (MAX_LOBBY_ADS,))
+        con.commit()
+    return new_id
+
+
+def ads_list():
+    with closing(db()) as con:
+        rows = con.execute("SELECT id, text, (image IS NOT NULL) AS has_img FROM lobby_ads WHERE active=1 ORDER BY id DESC").fetchall()
+    return [{"id": r["id"], "text": r["text"], "img": bool(r["has_img"])} for r in rows]
+
+
+def ads_off(ad_id=None):
+    with closing(db()) as con:
+        if ad_id is None:
+            n = con.execute("UPDATE lobby_ads SET active=0 WHERE active=1").rowcount
+        else:
+            n = con.execute("UPDATE lobby_ads SET active=0 WHERE id=? AND active=1", (int(ad_id),)).rowcount
+        con.commit()
+    return n
+
+
+AD_HELP = ("%s\n\n/ad %s\n%s\n/ads %s\n/adoff %s\n/adoff all %s") % (
+    "\U0001f4e2 \u1270\u1295\u1230\u122b\u1273\u128a \u121b\u1235\u1273\u12c8\u1242\u12eb (\u1260\u120e\u1262 \u120b\u12ed)",
+    "\u1218\u120d\u12d5\u12ad\u1275 \u2014 \u12e8\u133d\u1201\u134d \u121b\u1235\u1273\u12c8\u1242\u12eb",
+    "\U0001f5bc \u134e\u1276 \u120b\u12ad\u1362 \u12a8\u134e\u1276\u12cd \u1235\u122d \u1260\u1270\u12a8\u1270\u120b\u1278\u12cd \u12a0\u1295\u12f5 \u1218\u1235\u1218\u122d \u12ed\u133b\u1349 /ad  (\u1218\u120d\u12d5\u12ad\u1275 \u12a8\u134d\u1208\u130d \u12a8 /ad \u1260\u1292\u1275 \u12ed\u130d\u1263)",
+    "\u2014 \u12e8\u1270\u1240\u1218\u1321\u1275\u1295 \u12eb\u1233\u12eb",
+    "\u1241\u1325\u122d \u2014 \u12a0\u1295\u12f5 \u121b\u1235\u1273\u12c8\u1242\u12eb \u12eb\u1235\u12c8\u130d\u12f1",
+    "\u2014 \u1201\u1209\u1295\u121d \u12eb\u1235\u12c8\u130d\u12f1")
+
+
+async def ad_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """/ad <text>  - text banner.  Send a PHOTO with the caption '/ad [text]' - picture banner."""
+    user = update.effective_user
+    msg = update.effective_message
+    if user.id not in ADMIN_IDS:
+        await msg.reply_text("\U0001f6ab Unauthorized.")
+        return
+    raw = (msg.caption or msg.text or "").strip()
+    parts = raw.split(None, 1)
+    body = parts[1].strip() if len(parts) > 1 else ""
+    image = None
+    if msg.photo:
+        try:
+            tg_file = await context.bot.get_file(msg.photo[-1].file_id)
+            image = bytes(await tg_file.download_as_bytearray())
+        except Exception:
+            logger.exception("could not download the ad photo")
+            await msg.reply_text("\u274c \u134e\u1276\u12cd\u1295 \u121b\u12cd\u1228\u12f5 \u12a0\u120d\u1270\u127b\u1208\u121d\u1362 \u12a5\u1295\u12f0\u1308\u1293 \u12ed\u121e\u12ad\u1229\u1362")
+            return
+    if not body and image is None:
+        await msg.reply_text(AD_HELP)
+        return
+    new_id = await asyncio.get_running_loop().run_in_executor(None, ads_add, body, image)
+    await msg.reply_text("\u2705 \u121b\u1235\u1273\u12c8\u1242\u12eb #%d \u1270\u132d\u1218\u1228\u1362 \u12a0\u1201\u1295 \u1260\u120e\u1262\u12cd \u120b\u12ed \u12ed\u1273\u12eb\u120d\u1362 (\u1208\u121b\u12c8\u1308\u12f5: /adoff %d)" % (new_id, new_id))
+
+
+async def ads_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if update.effective_user.id not in ADMIN_IDS:
+        await update.effective_message.reply_text("\U0001f6ab Unauthorized.")
+        return
+    rows = await asyncio.get_running_loop().run_in_executor(None, ads_list)
+    if not rows:
+        await update.effective_message.reply_text("\u121b\u1235\u1273\u12c8\u1242\u12eb \u12e8\u1208\u121d\u1362 /ad")
+        return
+    lines = ["\U0001f4e2 \u12eb\u1209 \u121b\u1235\u1273\u12c8\u1242\u12eb\u12ce\u127d:"]
+    for r in rows:
+        lines.append("#%d %s %s" % (r["id"], "\U0001f5bc" if r["img"] else "\U0001f4dd", (r["text"] or "")[:60]))
+    lines.append("\n/adoff <\u1241\u1325\u122d>  \u00b7  /adoff all")
+    await update.effective_message.reply_text("\n".join(lines))
+
+
+async def adoff_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if update.effective_user.id not in ADMIN_IDS:
+        await update.effective_message.reply_text("\U0001f6ab Unauthorized.")
+        return
+    arg = (context.args[0] if context.args else "").strip().lstrip("#").lower()
+    if arg == "all":
+        n = await asyncio.get_running_loop().run_in_executor(None, ads_off, None)
+    elif arg.isdigit():
+        n = await asyncio.get_running_loop().run_in_executor(None, ads_off, int(arg))
+    else:
+        await update.effective_message.reply_text("/adoff <\u1241\u1325\u122d>  \u12ee\u1235  /adoff all")
+        return
+    await update.effective_message.reply_text("\u2705 %d \u121b\u1235\u1273\u12c8\u1242\u12eb \u1270\u12c8\u1308\u12f0" % n)
+
+
 bot_application.add_handler(CommandHandler("start", start))
 bot_application.add_handler(CommandHandler("restart", start))
 bot_application.add_handler(MessageHandler(filters.CONTACT, handle_contact))
@@ -2081,6 +2221,10 @@ bot_application.add_handler(CommandHandler("id", id_command))
 bot_application.add_handler(CommandHandler("admin", admin_command))
 bot_application.add_handler(CommandHandler("announce", announce_command))
 bot_application.add_handler(CommandHandler("announce_players", announce_command))
+bot_application.add_handler(CommandHandler("ad", ad_command))
+bot_application.add_handler(MessageHandler(filters.PHOTO & filters.CaptionRegex(r"^/ad(@\w+)?(\s|$)"), ad_command))
+bot_application.add_handler(CommandHandler("ads", ads_command))
+bot_application.add_handler(CommandHandler("adoff", adoff_command))
 bot_application.add_handler(CallbackQueryHandler(callback_handler))
 bot_application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_text))
 
@@ -3396,7 +3540,7 @@ INDEX_HTML = r"""<!doctype html>
 <html lang="am"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><meta name="theme-color" content="#06180d"><title>&#x1260;&#x123D; &#x1260;&#x123D; &#x1262;&#x1295;&#x130E;</title><script src="https://telegram.org/js/telegram-web-app.js"></script><link rel="stylesheet" href="/static/style.css"></head>
 <body><main class="app-shell">
 <header class="topbar">
-  <div class="brand-info"><div class="eyebrow">&#x26A1; &#x1260;&#x123D; &#x1260;&#x123D; &#x1262;&#x1295;&#x130E; &#xB7; v25</div><h1 id="round-title">&#x12D9;&#x122D; #1</h1></div>
+  <div class="brand-info"><div class="eyebrow">&#x26A1; &#x1260;&#x123D; &#x1260;&#x123D; &#x1262;&#x1295;&#x130E; &#xB7; v28</div><h1 id="round-title">&#x12D9;&#x122D; #1</h1></div>
   <div class="top-scores">
     <div class="score-box"><span>PLAY</span><strong id="play-bal">0.00</strong></div>
     <div class="score-box win"><span>WIN</span><strong id="win-bal">0.00</strong></div>
@@ -3468,17 +3612,40 @@ INDEX_HTML = r"""<!doctype html>
 
 <div class="rank-section" id="rank-section" style="display:none;">
   <h2>&#x1F3C6; &#x12A8;&#x134D;&#x1270;&#x129B; 10 &#x1270;&#x132B;&#x12CB;&#x127E;&#x127D;</h2>
-  <div class="rank-sub">&#x1260;&#x1270;&#x132B;&#x12C8;&#x1271;&#x1275; &#x12E8;&#x12AB;&#x122D;&#x12F5; &#x1265;&#x12DB;&#x1275;</div>
+  <div class="rank-sub">&#x1260;&#x1270;&#x132B;&#x12C8;&#x1271;&#x1275; &#x12E8;&#x12AB;&#x122D;&#x12F5; &#x1265;&#x12DB;&#x1275; &#xB7; &#x1260;&#x12E8;&#x1233;&#x121D;&#x1295;&#x1271; &#x1230;&#x129E; &#x12A0;&#x12F2;&#x1235; &#x12ED;&#x1300;&#x121D;&#x122B;&#x120D;</div>
+  <div class="rank-week" id="rank-week"></div>
   <div id="rank-list">&#x1260;&#x1218;&#x132B;&#x1295; &#x120B;&#x12ED;...</div>
   <div class="rank-me" id="rank-me"></div>
+  <div class="rank-last" id="rank-last" style="display:none"></div>
 </div>
 
 <section class="lobby" id="lobby-section" style="display:none;">
+  <div class="ad-slider" id="ad-slider" style="display:none"><div class="ad-track" id="ad-track"></div><div class="ad-dots" id="ad-dots"></div></div>
   <h2 class="lobby-title">🎮 ጨዋታ ይምረጡ</h2>
-  <button class="lobby-card l-bingo" onclick="switchTab('bingo')"><span class="lc-ico">🎯</span><span class="lc-txt"><b>ቢንጎ</b><i id="lobby-bingo-sub">1-75 · ካርድ ይምረጡ</i></span><span class="lc-go">▶</span></button>
-  <button class="lobby-card l-keno" onclick="switchTab('keno')"><span class="lc-ico">🎱</span><span class="lc-txt"><b>ኬኖ <em id="lobby-keno-test" class="test-badge">ሙከራ</em></b><i>ከ80 ቁጥር ይምረጡ · 20 ይወጣል · በየደቂቃው አዲስ ዙር</i></span><span class="lc-go">▶</span></button>
-  <button class="lobby-card l-chicken" id="lobby-chicken" style="display:none" onclick="switchTab('chicken')"><span class="lc-ico">🐔</span><span class="lc-txt"><b>Chicken Road <em id="lobby-chicken-test" class="test-badge">ሙከራ</em></b><i>መንገዱን ይሻገሩ · ማባዣው ይጨምራል · መቼ እንደሚያወጡ ይወስኑ</i></span><span class="lc-go">▶</span></button>
-  <button class="lobby-card l-jet" id="lobby-jet" style="display:none" onclick="switchTab('jet')"><span class="lc-ico">✈️</span><span class="lc-txt"><b>Sky Jet <em id="lobby-jet-test" class="test-badge">ሙከራ</em></b><i>ጄቱ ከመውደቁ በፊት ብርዎን ያውጡ · በየ ደቂቃው አዲስ ዙር</i></span><span class="lc-go">▶</span></button>
+  <div class="lobby-grid">
+    <button type="button" class="gtile g-bingo wide" onclick="switchTab('bingo')">
+      <span class="gt-shine"></span><span class="gt-badge">🔥 HOT</span>
+      <span class="gt-art"><span class="gt-bb b1">B</span><span class="gt-bb b2">I</span><span class="gt-bb b3">N</span><span class="gt-bb b4">G</span><span class="gt-bb b5">O</span></span>
+      <span class="gt-name">ቢንጎ</span><i class="gt-sub" id="lobby-bingo-sub">1-75 · ካርድ ይምረጡ</i><span class="gt-play">ተጫወት ▶</span>
+    </button>
+    <button type="button" class="gtile g-keno" onclick="switchTab('keno')">
+      <span class="gt-shine"></span><em id="lobby-keno-test" class="test-badge gt-test">ሙከራ</em>
+      <span class="gt-art keno-art"><span class="kb k1">7</span><span class="kb k2">23</span><span class="kb k3">41</span><span class="kb k4">66</span><span class="kb k5">80</span></span>
+      <span class="gt-name">ኬኖ</span><i class="gt-sub">ከ80 ይምረጡ · 20 ይወጣል</i><span class="gt-play">ተጫወት ▶</span>
+    </button>
+    <button type="button" class="gtile g-chicken" id="lobby-chicken" style="display:none" onclick="switchTab('chicken')">
+      <span class="gt-shine"></span><em id="lobby-chicken-test" class="test-badge gt-test">ሙከራ</em>
+      <span class="gt-art road-art"><span class="road-line"></span><span class="gt-emoji">🐔</span></span>
+      <span class="gt-name">Chicken Road</span><i class="gt-sub">መንገዱን ይሻገሩ · ማባዣው ይጨምራል</i><span class="gt-play">ተጫወት ▶</span>
+    </button>
+    <button type="button" class="gtile g-jet" id="lobby-jet" style="display:none" onclick="switchTab('jet')">
+      <span class="gt-shine"></span><em id="lobby-jet-test" class="test-badge gt-test">ሙከራ</em>
+      <span class="gt-art jet-art"><span class="jet-trail"></span><span class="gt-emoji">✈️</span></span>
+      <span class="gt-name">Sky Jet</span><i class="gt-sub">ጄቱ ሳይወድቅ ብርዎን ያውጡ</i><span class="gt-play">ተጫወት ▶</span>
+    </button>
+    <div class="gtile g-soon"><span class="gt-emoji">🎲</span><span class="gt-name">ዳማ</span><i class="gt-sub">በቅርብ ቀን</i></div>
+    <div class="gtile g-soon"><span class="gt-emoji">🃏</span><span class="gt-name">ካርታ</span><i class="gt-sub">በቅርብ ቀን</i></div>
+  </div>
 </section>
 
 <section class="keno-section" id="keno-section" style="display:none;">
@@ -3567,8 +3734,8 @@ INDEX_HTML = r"""<!doctype html>
 </section>
 
 <nav class="bottom-nav">
-  <button class="nav-btn" id="nav-lobby" data-tab="lobby" onclick="switchTab('lobby')" style="display:none">🏠 መነሻ</button>
-  <button class="nav-btn active" data-tab="bingo" onclick="switchTab('bingo')">&#x1F3AF; BINGO</button>
+  <button class="nav-btn active" id="nav-lobby" data-tab="lobby" onclick="switchTab('lobby')">🏠 መነሻ</button>
+  <button class="nav-btn" data-tab="bingo" onclick="switchTab('bingo')">&#x1F3AF; BINGO</button>
   <button class="nav-btn" id="nav-keno" data-tab="keno" onclick="switchTab('keno')" style="display:none">🎰 KENO</button>
   <button class="nav-btn" data-tab="wallet" onclick="switchTab('wallet')">&#x1F4B3; WALLET</button>
   <button class="nav-btn" data-tab="rank" onclick="switchTab('rank')">&#x1F3C6; RANK</button>
@@ -3802,13 +3969,7 @@ input,select{width:100%;background:var(--panel2);border:1px solid var(--line);pa
 .win-bonus .eq{font-size:15px}.win-bonus .tot{font-size:38px;line-height:1.15}
 .confetti{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:4}
 .test-badge{display:inline-block;font-style:normal;font-size:10px;font-weight:900;letter-spacing:.5px;padding:2px 7px;border-radius:20px;background:linear-gradient(90deg,#ff7a18,#ff2d75);color:#fff;vertical-align:middle;margin-left:4px}
-.lobby{display:grid;gap:14px;margin-top:6px}
 .lobby-title{font-size:18px;text-align:center;margin:6px 0 2px;color:var(--gold)}
-.lobby-card{display:flex;align-items:center;gap:14px;width:100%;border:0;border-radius:20px;padding:20px 16px;color:#fff;cursor:pointer;text-align:left;box-shadow:0 8px 22px rgba(0,0,0,.45);transition:transform .15s}
-.lobby-card:active{transform:scale(.97)}
-.lobby-card.l-bingo{background:linear-gradient(135deg,#0f8a3c,#0b4d22)}
-.lobby-card.l-keno{background:linear-gradient(135deg,#0e6b4a,#0a3b2e 60%,#1f8a5b)}
-.lc-ico{font-size:42px}.lc-txt{flex:1;display:grid;gap:3px}.lc-txt b{font-size:20px}.lc-txt i{font-style:normal;font-size:12px;opacity:.9}.lc-go{font-size:22px;opacity:.9}
 .keno-section{background:#0e1613;border:1px solid #1f3a2e;border-radius:16px;padding:10px;color:#e8f3ec}
 .kn-top{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}
 .kn-logo{font-weight:900;font-size:22px;letter-spacing:1px;font-style:italic}
@@ -3920,8 +4081,62 @@ input,select{width:100%;background:var(--panel2);border:1px solid var(--line);pa
 .kn-menu{padding:2px 6px}
 .test-badge{font-size:9px}
 
-.lobby-card.l-chicken{background:linear-gradient(135deg,#1f9d3a,#6cc42a 70%,#c9e84a);color:#0a2a10}
-.lobby-card.l-jet{background:linear-gradient(135deg,#0a3b6b,#0b7a8f 60%,#22c9a0)}
+.lobby{margin-top:6px}
+.ad-slider{position:relative;margin:2px 0 12px;border-radius:18px;overflow:hidden;box-shadow:0 8px 24px rgba(0,0,0,.5);border:1px solid rgba(255,230,41,.35)}
+.ad-track{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.ad-track::-webkit-scrollbar{display:none}
+.ad-slide{flex:0 0 100%;scroll-snap-align:center;min-height:130px;display:flex;align-items:center;justify-content:center;text-align:center;padding:18px 20px;font-weight:900;font-size:19px;line-height:1.35;color:#fff;text-shadow:0 2px 8px rgba(0,0,0,.5);white-space:pre-wrap;word-break:break-word}
+.ad-slide.s0{background:linear-gradient(135deg,#7a1fd1,#e0359a)}
+.ad-slide.s1{background:linear-gradient(135deg,#0b8f4a,#0b4d22 70%,#c9a400)}
+.ad-slide.s2{background:linear-gradient(135deg,#0a56c7,#13b5d8)}
+.ad-slide.s3{background:linear-gradient(135deg,#d9480f,#f5a300)}
+.ad-slide.img{padding:0;background:#000;min-height:0}
+.ad-slide.img img{width:100%;display:block;max-height:240px;object-fit:cover}
+.ad-cap{position:absolute;left:0;right:0;bottom:0;padding:8px 12px;background:linear-gradient(0deg,rgba(0,0,0,.75),transparent);color:#fff;font-weight:800;font-size:14px;text-align:center}
+.ad-dots{position:absolute;left:0;right:0;bottom:6px;display:flex;justify-content:center;gap:5px;pointer-events:none}
+.ad-dots i{width:6px;height:6px;border-radius:50%;background:rgba(255,255,255,.45)}
+.ad-dots i.on{background:#ffe629;width:16px;border-radius:4px}
+.lobby-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.gtile{position:relative;overflow:hidden;display:flex;flex-direction:column;align-items:center;gap:4px;border:0;border-radius:20px;padding:14px 10px 12px;color:#fff;cursor:pointer;text-align:center;box-shadow:0 8px 22px rgba(0,0,0,.5),0 0 18px var(--glow,rgba(255,230,41,.25));border:1px solid rgba(255,255,255,.18);transition:transform .15s}
+.gtile:active{transform:scale(.96)}
+.gtile.wide{grid-column:1/-1;padding:18px 12px 14px}
+.gt-shine{position:absolute;top:0;left:-70%;width:45%;height:100%;background:linear-gradient(100deg,transparent,rgba(255,255,255,.35),transparent);transform:skewX(-20deg);animation:gtshine 3.6s ease-in-out infinite;pointer-events:none}
+@keyframes gtshine{0%{left:-70%}55%,100%{left:140%}}
+.gt-name{font-size:19px;font-weight:900;text-shadow:0 2px 6px rgba(0,0,0,.45)}
+.gtile.wide .gt-name{font-size:24px}
+.gt-sub{font-style:normal;font-size:11px;opacity:.92;line-height:1.3}
+.gt-play{margin-top:6px;padding:6px 18px;border-radius:30px;background:rgba(255,255,255,.22);font-weight:900;font-size:13px;border:1px solid rgba(255,255,255,.4)}
+.gt-badge{position:absolute;top:10px;right:10px;padding:3px 9px;border-radius:20px;background:linear-gradient(90deg,#ff7a18,#ff2d75);font-size:10px;font-weight:900}
+.gt-test{position:absolute;top:8px;right:8px;margin:0}
+.gt-art{display:flex;align-items:center;justify-content:center;gap:6px;min-height:64px;position:relative}
+.gt-emoji{font-size:46px;filter:drop-shadow(0 4px 6px rgba(0,0,0,.5))}
+.g-bingo{background:radial-gradient(circle at 20% 0%,#27c45c,#0f8a3c 45%,#073d1c);--glow:rgba(57,214,111,.5)}
+.gt-bb{width:42px;height:42px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:900;font-size:21px;color:#fff;box-shadow:inset 0 -4px 8px rgba(0,0,0,.35),0 4px 10px rgba(0,0,0,.4);animation:gtbob 2.4s ease-in-out infinite}
+.gt-bb.b1{background:radial-gradient(circle at 30% 25%,#7fb5ff,#1d5fd1)}
+.gt-bb.b2{background:radial-gradient(circle at 30% 25%,#ff9aa8,#d62839);animation-delay:.2s}
+.gt-bb.b3{background:radial-gradient(circle at 30% 25%,#ffe97a,#d99a00);color:#3a2a00;animation-delay:.4s}
+.gt-bb.b4{background:radial-gradient(circle at 30% 25%,#9af0b0,#13994a);animation-delay:.6s}
+.gt-bb.b5{background:radial-gradient(circle at 30% 25%,#d9a6ff,#7a1fd1);animation-delay:.8s}
+@keyframes gtbob{0%,100%{transform:translateY(0)}50%{transform:translateY(-6px)}}
+.g-keno{background:radial-gradient(circle at 80% 0%,#3b2a8a,#171235 55%,#07050f);--glow:rgba(140,110,255,.55)}
+.keno-art{gap:3px;flex-wrap:wrap;max-width:150px;margin:0 auto}
+.kb{width:30px;height:30px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:900;font-size:12px;color:#fff;background:radial-gradient(circle at 30% 25%,#5b4bd6,#1c1550);border:1.5px solid #8f7bff;box-shadow:0 0 10px rgba(143,123,255,.7);animation:gtbob 2.6s ease-in-out infinite}
+.kb.k2{animation-delay:.3s;border-color:#ffe629;box-shadow:0 0 10px rgba(255,230,41,.8)}
+.kb.k3{animation-delay:.6s}.kb.k4{animation-delay:.9s;border-color:#ffe629;box-shadow:0 0 10px rgba(255,230,41,.8)}.kb.k5{animation-delay:1.2s}
+.g-chicken{background:linear-gradient(160deg,#6cc42a,#1f9d3a 55%,#0d5a1f);--glow:rgba(150,230,60,.5)}
+.road-art{width:100%;overflow:hidden;border-radius:12px;background:linear-gradient(180deg,#444a52,#2c3036)}
+.road-line{position:absolute;left:0;right:0;top:50%;height:4px;background:repeating-linear-gradient(90deg,#ffe629 0 16px,transparent 16px 30px);animation:gtroad 1s linear infinite}
+@keyframes gtroad{to{background-position:-30px 0}}
+.g-jet{background:linear-gradient(160deg,#22c9a0,#0b7a8f 50%,#0a2f5c);--glow:rgba(34,201,255,.5)}
+.jet-art{width:100%;overflow:hidden;border-radius:12px;background:linear-gradient(180deg,#0a3b6b,#0a1c3a)}
+.jet-trail{position:absolute;left:12%;right:48%;top:52%;height:5px;border-radius:4px;background:linear-gradient(90deg,transparent,#ff7a18,#ffe629)}
+.g-soon{cursor:default;background:linear-gradient(160deg,#2a3a30,#141f19);opacity:.62;--glow:rgba(0,0,0,0);padding:12px 8px}
+.g-soon .gt-emoji{font-size:32px;filter:grayscale(.4)}
+.rank-week{font-size:12px;font-weight:800;color:var(--gold);background:rgba(255,230,41,.1);border:1px solid rgba(255,230,41,.35);border-radius:10px;padding:6px 10px;margin:0 0 10px;text-align:center}
+.rank-last{margin-top:14px;border:1px dashed rgba(255,230,41,.5);border-radius:12px;padding:10px;font-size:13px}
+.rank-last h3{margin:0 0 6px;font-size:14px;color:var(--gold)}
+.rank-last div{display:flex;justify-content:space-between;gap:8px;padding:3px 0}
+
 .ar-section{background:#08150e;border:1px solid #1f3a2e;border-radius:16px;padding:10px;color:#e8f3ec}
 .ar-top{display:flex;align-items:center;gap:8px;margin-bottom:8px}
 .ar-back{background:#0e2a1b;border:1px solid #1d5a3a;color:#e8f3ec;border-radius:10px;padding:7px 12px;font-weight:800;cursor:pointer}
@@ -3972,7 +4187,7 @@ input,select{width:100%;background:var(--panel2);border:1px solid var(--line);pa
 APP_JS = r"""(() => {
 const tg = window.Telegram?.WebApp; if (tg) { tg.ready(); tg.expand(); }
 const initData = tg?.initData || '';
-let model = null, lastSpokenNum = null, tab = 'bingo', clockOffset = 0, announcedRound = null, soundOn = true, lobbyDone = false;
+let model = null, lastSpokenNum = null, tab = 'lobby', clockOffset = 0, announcedRound = null, soundOn = true, lobbyDone = false;
 const LETTERS = ['B', 'I', 'N', 'G', 'O'];
 
 function toast(s) {
@@ -4256,12 +4471,12 @@ function render() {
   const bi = document.querySelector('.brand-info'); if (bi) bi.style.visibility = (['keno', 'chicken', 'jet'].indexOf(tab) >= 0) ? 'hidden' : '';
   if (kl) ['bonus-live', 'bonus-next'].forEach(id => { const e = document.getElementById(id); if (e) e.style.display = 'none'; });
   { const e = document.getElementById('nav-keno'); if (e) e.style.display = model.keno_visible ? '' : 'none'; }
-  { const e = document.getElementById('nav-lobby'); if (e) e.style.display = (model.keno_visible || model.arcade_visible) ? '' : 'none'; }
+  { const e = document.getElementById('nav-lobby'); if (e) e.style.display = ''; }
   [['lobby-chicken', model.chicken_visible, model.chicken_test, 'lobby-chicken-test'], ['lobby-jet', model.jet_visible, model.jet_test, 'lobby-jet-test']].forEach(a => {
     const e = document.getElementById(a[0]); if (e) e.style.display = a[1] ? '' : 'none';
     const t = document.getElementById(a[3]); if (t) t.style.display = a[2] ? 'inline-block' : 'none';
   });
-  { const e = document.querySelector('.lobby-card.l-keno'); if (e) e.style.display = model.keno_visible ? '' : 'none'; }
+  { const e = document.querySelector('.gtile.g-keno'); if (e) e.style.display = model.keno_visible ? '' : 'none'; }
   const lt = document.getElementById('lobby-keno-test'); if (lt) lt.style.display = model.keno_test ? 'inline-block' : 'none';
   const lb = document.getElementById('lobby-bingo-sub'); if (lb) lb.textContent = '\u12D9\u122D #' + model.round + ' \u00B7 \u12F0\u122B\u123D ' + Number(model.prize_payout || 0).toFixed(2) + ' \u1265\u122D';
   document.getElementById('play-bal').textContent = model.credits.toFixed(2);
@@ -4281,7 +4496,7 @@ function render() {
   const calls = (model.called_numbers || []).length;
   document.getElementById('call-count').textContent = (model.phase === 'playing' || model.phase === 'finished') && calls ? ('\u1325\u122A ' + calls + '/75') : '';
 
-  if (model.current_number) { if (['keno', 'chicken', 'jet'].indexOf(tab) >= 0) lastSpokenNum = model.current_number; else speakNumber(model.current_number); }
+  if (model.current_number) { if (['keno', 'lobby', 'chicken', 'jet'].indexOf(tab) >= 0) lastSpokenNum = model.current_number; else speakNumber(model.current_number); }
   else lastSpokenNum = null;
 
   document.getElementById('selection-panel').style.display = (isBingo && isSelecting) ? 'block' : 'none';
@@ -4296,7 +4511,7 @@ function render() {
   document.getElementById('jet-section').style.display = tab === 'jet' ? 'block' : 'none';
   const nowS = Date.now() / 1000 + clockOffset;
   const banner = document.getElementById('phase-banner');
-  document.getElementById('win-overlay').style.display = (model.phase === 'finished' && ['keno', 'chicken', 'jet'].indexOf(tab) < 0) ? 'flex' : 'none';
+  document.getElementById('win-overlay').style.display = (model.phase === 'finished' && ['keno', 'lobby', 'chicken', 'jet'].indexOf(tab) < 0) ? 'flex' : 'none';
   if (model.phase === 'selecting') {
     const rem = Math.max(0, Math.floor(model.selection_ends_at - nowS));
     banner.className = 'phase-banner';
@@ -4309,7 +4524,7 @@ function render() {
     banner.textContent = '\uD83C\uDFC6 BINGO! ' + w.map(x => x.name + ' (\u12AB\u122D\u12F5 #' + x.card_id + ')').join(', ') +
       ' \u2014 ' + (w[0] ? w[0].prize : 0) + ' ETB \u00B7 \u12A0\u12F2\u1235 \u12D9\u122D \u1260 ' + rem + ' \u1230';
     banner.style.display = isBingo ? 'block' : 'none';
-    if (announcedRound !== model.round) { announcedRound = model.round; if (['keno', 'chicken', 'jet'].indexOf(tab) < 0) { announceBingo(); if (model.win_info && model.win_info.bonus > 0) setTimeout(bonusFanfare, 1100); } }
+    if (announcedRound !== model.round) { announcedRound = model.round; if (['keno', 'lobby', 'chicken', 'jet'].indexOf(tab) < 0) { announceBingo(); if (model.win_info && model.win_info.bonus > 0) setTimeout(bonusFanfare, 1100); } }
     document.getElementById('win-names').textContent = w.map(x => x.name + ' \u2014 \u12AB\u122D\u12F5 #' + x.card_id).join('\n');
     document.getElementById('win-prize').textContent = '\u123D\u120D\u121B\u1275: ' + (w[0] ? w[0].prize : 0) + ' \u1265\u122D' + (w.length > 1 ? ' (\u1208\u12A5\u12EB\u1295\u12F3\u1295\u12F3\u1278\u12CD)' : '');
     renderWinCards(w, model.round);
@@ -4400,7 +4615,7 @@ async function refresh() {
     model = await api('/api/miniapp/game');
     clockOffset = model.server_time - Date.now() / 1000;
     render();
-    if ((model.keno_visible || model.arcade_visible) && !lobbyDone) { lobbyDone = true; switchTab('lobby'); }
+    if (!lobbyDone) { lobbyDone = true; switchTab('lobby'); }
   } catch (e) {}
 }
 
@@ -4418,11 +4633,48 @@ window.switchTab = function (t) {
   document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === t || ((t === 'chicken' || t === 'jet') && b.dataset.tab === 'lobby')));
   render();
   if (t === 'rank') loadRank();
+  if (t === 'lobby') loadAds();
   if (t === 'wallet') loadBonuses();
   if (t === 'keno') kenoRefresh();
   if (t === 'chicken') { chHold = false; chDiffShown = null; chRefresh(); }
   if (t === 'jet') { jtRefresh(); if (!jRaf) jtDraw(); }
 };
+
+let adTimer = null;
+async function loadAds() {
+  const box = document.getElementById('ad-slider'), track = document.getElementById('ad-track'), dots = document.getElementById('ad-dots');
+  if (!box || !track) return;
+  try {
+    const d = await api('/api/miniapp/ads');
+    const ads = d.ads || [];
+    if (adTimer) { clearInterval(adTimer); adTimer = null; }
+    track.innerHTML = ''; dots.innerHTML = '';
+    if (!ads.length) { box.style.display = 'none'; return; }
+    ads.forEach((a, i) => {
+      const sl = document.createElement('div');
+      if (a.img) {
+        sl.className = 'ad-slide img';
+        const im = document.createElement('img'); im.src = '/ad-img/' + a.id; im.alt = ''; im.loading = 'lazy'; sl.appendChild(im);
+        if (a.text) { const c = document.createElement('div'); c.className = 'ad-cap'; c.textContent = a.text; sl.appendChild(c); }
+      } else {
+        sl.className = 'ad-slide s' + (i % 4); sl.textContent = a.text;
+      }
+      track.appendChild(sl);
+      dots.appendChild(document.createElement('i'));
+    });
+    box.style.display = '';
+    const setDot = () => {
+      const w = track.clientWidth || 1, k = Math.round(track.scrollLeft / w);
+      Array.from(dots.children).forEach((x, n) => x.className = n === k ? 'on' : '');
+    };
+    track.onscroll = setDot; setDot();
+    if (ads.length > 1) adTimer = setInterval(() => {
+      if (tab !== 'lobby') return;
+      const w = track.clientWidth || 1, k = (Math.round(track.scrollLeft / w) + 1) % ads.length;
+      track.scrollTo({left: k * w, behavior: 'smooth'});
+    }, 4000);
+  } catch (e) {}
+}
 
 async function loadRank() {
   try {
@@ -4450,6 +4702,29 @@ async function loadRank() {
         const c = document.createElement('div'); c.className = 'ct'; c.textContent = r.cards + ' \u12AB\u122D\u12F6\u127D';
         row.append(no, n, c); list.appendChild(row);
       });
+    }
+    const wk = document.getElementById('rank-week');
+    if (wk) {
+      if (d.week_left !== null && d.week_left !== undefined) {
+        const dd = Math.floor(d.week_left / 86400), hh = Math.floor((d.week_left % 86400) / 3600), mm = Math.floor((d.week_left % 3600) / 60);
+        wk.textContent = '\u23F3 \u1233\u121D\u1295\u1271 \u12AB\u120D\u1218\u1320\u1260\u1275 \u1240\u122D\u1277\u120D: ' + (dd ? dd + ' \u1240\u1295 ' : '') + hh + ' \u1230\u12D3\u1275 ' + mm + ' \u12F0\u1242\u1243';
+        wk.style.display = '';
+      } else wk.style.display = 'none';
+    }
+    const lw = document.getElementById('rank-last');
+    if (lw) {
+      lw.innerHTML = '';
+      const prev = d.last_week || [];
+      if (prev.length) {
+        const h = document.createElement('h3'); h.textContent = '\uD83C\uDFC5 \u12E8\u1263\u1208\u1348\u12CD \u1233\u121D\u1295\u1275 \u12A0\u1238\u1293\u134A\u12CE\u127D'; lw.appendChild(h);
+        prev.forEach((r, k) => {
+          const row = document.createElement('div');
+          const a = document.createElement('span'); a.textContent = ['\uD83E\uDD47', '\uD83E\uDD48', '\uD83E\uDD49'][k] + ' ' + r.name;
+          const b = document.createElement('span'); b.textContent = r.cards + ' \u12AB\u122D\u12F6\u127D';
+          row.append(a, b); lw.appendChild(row);
+        });
+        lw.style.display = '';
+      } else lw.style.display = 'none';
     }
     const me = document.getElementById('rank-me'); me.innerHTML = '';
     const a = document.createElement('span'); a.textContent = '\u12E8\u12A5\u122D\u1235\u12CE \u12F0\u1228\u1303: ' + (d.me ? ('#' + d.me.rank) : '\u2014');
@@ -7087,12 +7362,38 @@ def miniapp_rank():
     user = api_user()
     ranking = card_ranking()
     out = {"rows": [{"name": display_name(uid), "cards": cards} for uid, cards in ranking[:RANK_SIZE]], "me": None}
+    try:
+        _s, wk_end, _p = rank_week_bounds()
+        out["week_left"] = max(0, int((wk_end - datetime.now(timezone.utc).replace(tzinfo=None)).total_seconds()))
+        out["last_week"] = [{"name": display_name(uid), "cards": cards} for uid, cards in rank_last_week(3)]
+    except Exception:
+        logger.exception("rank week info failed")
+        out["week_left"], out["last_week"] = None, []
     if user:
         for i, (uid, cards) in enumerate(ranking, 1):
             if uid == int(user["id"]):
                 out["me"] = {"rank": i, "cards": cards}
                 break
     return jsonify(out)
+
+
+@app.get("/api/miniapp/ads")
+def miniapp_ads():
+    try:
+        return jsonify({"ads": ads_list()})
+    except Exception:
+        logger.exception("ads list failed")
+        return jsonify({"ads": []})
+
+
+@app.get("/ad-img/<int:ad_id>")
+def miniapp_ad_image(ad_id):
+    with closing(db()) as con:
+        row = con.execute("SELECT image, mime FROM lobby_ads WHERE id=? AND active=1 AND image IS NOT NULL", (ad_id,)).fetchone()
+    if not row:
+        return Response("not found", status=404)
+    return Response(bytes(row["image"]), mimetype=row["mime"] or "image/jpeg",
+                    headers={"Cache-Control": "public, max-age=3600"})
 
 
 @app.get("/api/miniapp/bonuses")
