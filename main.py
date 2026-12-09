@@ -474,6 +474,14 @@ SETTING_DEFAULTS = {
     "jet_max_bet": 1000,
     "jet_max_payout": 30000,
     "jet_wait_seconds": 8,            # v25: betting time of one Sky Jet round
+    "dama_enabled": 0,                # v29: 1 = Dama (ዳማ) is open for the players (the owner can always test it)
+    "dama_test_label": 1,             # v29: 1 = show the "ሙከራ" (test) label on Dama
+    "dama_min_bet": 10,               # v29: smallest stake per player (ETB)
+    "dama_max_bet": 1000,             # v29: biggest stake per player (ETB)
+    "dama_house_percent": 10,         # v29: owner's share of the two stakes (%)
+    "dama_move_seconds": 90,          # v29: time a player has for each move; if it runs out he loses
+    "bw_last_keno": -1, "bw_last_chicken": -1, "bw_last_jet": -1, "bw_last_dama": -1,   # v29: big-win alert bookmarks
+    "big_win_alert": 1000,            # v29: tell the owner when one player wins this much (ETB, net) in one game; 0 = off
 }
 
 
@@ -2148,13 +2156,13 @@ def ads_off(ad_id=None):
     return n
 
 
-AD_HELP = ("%s\n\n/ad %s\n%s\n/ads %s\n/adoff %s\n/adoff all %s") % (
-    "\U0001f4e2 \u1270\u1295\u1230\u122b\u1273\u128a \u121b\u1235\u1273\u12c8\u1242\u12eb (\u1260\u120e\u1262 \u120b\u12ed)",
-    "\u1218\u120d\u12d5\u12ad\u1275 \u2014 \u12e8\u133d\u1201\u134d \u121b\u1235\u1273\u12c8\u1242\u12eb",
-    "\U0001f5bc \u134e\u1276 \u120b\u12ad\u1362 \u12a8\u134e\u1276\u12cd \u1235\u122d \u1260\u1270\u12a8\u1270\u120b\u1278\u12cd \u12a0\u1295\u12f5 \u1218\u1235\u1218\u122d \u12ed\u133b\u1349 /ad  (\u1218\u120d\u12d5\u12ad\u1275 \u12a8\u134d\u1208\u130d \u12a8 /ad \u1260\u1292\u1275 \u12ed\u130d\u1263)",
-    "\u2014 \u12e8\u1270\u1240\u1218\u1321\u1275\u1295 \u12eb\u1233\u12eb",
-    "\u1241\u1325\u122d \u2014 \u12a0\u1295\u12f5 \u121b\u1235\u1273\u12c8\u1242\u12eb \u12eb\u1235\u12c8\u130d\u12f1",
-    "\u2014 \u1201\u1209\u1295\u121d \u12eb\u1235\u12c8\u130d\u12f1")
+AD_HELP = (
+    "📢 ተንሸራታች ማስታወቂያ (በሎቢው ላይ)\n\n"
+    "/ad መልእክት — የጽሁፍ ማስታወቂያ\n"
+    "🖼 ፎቶ ላክና በፎቶው መግለጫ (caption) ላይ /ad ብለህ ጻፍ (ከ /ad በኋላ ጽሁፍ ከጨመርክ ከፎቶው ስር ይታያል)\n"
+    "/ads — ያሉትን ማስታወቂያዎች ያሳያል\n"
+    "/adoff ቁጥር — አንድ ማስታወቂያ ያስወግዳል\n"
+    "/adoff all — ሁሉንም ያስወግዳል")
 
 
 async def ad_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -2174,13 +2182,13 @@ async def ad_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
             image = bytes(await tg_file.download_as_bytearray())
         except Exception:
             logger.exception("could not download the ad photo")
-            await msg.reply_text("\u274c \u134e\u1276\u12cd\u1295 \u121b\u12cd\u1228\u12f5 \u12a0\u120d\u1270\u127b\u1208\u121d\u1362 \u12a5\u1295\u12f0\u1308\u1293 \u12ed\u121e\u12ad\u1229\u1362")
+            await msg.reply_text("❌ ፎቶውን ማውረድ አልተቻለም። እንደገና ይሞክሩ።")
             return
     if not body and image is None:
         await msg.reply_text(AD_HELP)
         return
     new_id = await asyncio.get_running_loop().run_in_executor(None, ads_add, body, image)
-    await msg.reply_text("\u2705 \u121b\u1235\u1273\u12c8\u1242\u12eb #%d \u1270\u132d\u1218\u1228\u1362 \u12a0\u1201\u1295 \u1260\u120e\u1262\u12cd \u120b\u12ed \u12ed\u1273\u12eb\u120d\u1362 (\u1208\u121b\u12c8\u1308\u12f5: /adoff %d)" % (new_id, new_id))
+    await msg.reply_text("✅ ማስታወቂያ #%d ተጨመረ። አሁን በሎቢው ላይ ይታያል። (ለማስወገድ: /adoff %d)" % (new_id, new_id))
 
 
 async def ads_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -2189,12 +2197,12 @@ async def ads_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
     rows = await asyncio.get_running_loop().run_in_executor(None, ads_list)
     if not rows:
-        await update.effective_message.reply_text("\u121b\u1235\u1273\u12c8\u1242\u12eb \u12e8\u1208\u121d\u1362 /ad")
+        await update.effective_message.reply_text("ማስታወቂያ የለም። ለመጨመር: /ad")
         return
-    lines = ["\U0001f4e2 \u12eb\u1209 \u121b\u1235\u1273\u12c8\u1242\u12eb\u12ce\u127d:"]
+    lines = ["📢 ያሉ ማስታወቂያዎች:"]
     for r in rows:
-        lines.append("#%d %s %s" % (r["id"], "\U0001f5bc" if r["img"] else "\U0001f4dd", (r["text"] or "")[:60]))
-    lines.append("\n/adoff <\u1241\u1325\u122d>  \u00b7  /adoff all")
+        lines.append("#%d %s %s" % (r["id"], "🖼" if r["img"] else "📝", (r["text"] or "")[:60]))
+    lines.append("\n/adoff <ቁጥር>  ·  /adoff all")
     await update.effective_message.reply_text("\n".join(lines))
 
 
@@ -2208,9 +2216,9 @@ async def adoff_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     elif arg.isdigit():
         n = await asyncio.get_running_loop().run_in_executor(None, ads_off, int(arg))
     else:
-        await update.effective_message.reply_text("/adoff <\u1241\u1325\u122d>  \u12ee\u1235  /adoff all")
+        await update.effective_message.reply_text("/adoff <ቁጥር>  ወይም  /adoff all")
         return
-    await update.effective_message.reply_text("\u2705 %d \u121b\u1235\u1273\u12c8\u1242\u12eb \u1270\u12c8\u1308\u12f0" % n)
+    await update.effective_message.reply_text("✅ %d ማስታወቂያ ተወግዷል" % n)
 
 
 bot_application.add_handler(CommandHandler("start", start))
@@ -3540,7 +3548,7 @@ INDEX_HTML = r"""<!doctype html>
 <html lang="am"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><meta name="theme-color" content="#06180d"><title>&#x1260;&#x123D; &#x1260;&#x123D; &#x1262;&#x1295;&#x130E;</title><script src="https://telegram.org/js/telegram-web-app.js"></script><link rel="stylesheet" href="/static/style.css"></head>
 <body><main class="app-shell">
 <header class="topbar">
-  <div class="brand-info"><div class="eyebrow">&#x26A1; &#x1260;&#x123D; &#x1260;&#x123D; &#x1262;&#x1295;&#x130E; &#xB7; v28</div><h1 id="round-title">&#x12D9;&#x122D; #1</h1></div>
+  <div class="brand-info"><div class="eyebrow">&#x26A1; &#x1260;&#x123D; &#x1260;&#x123D; &#x1262;&#x1295;&#x130E; &#xB7; v29</div><h1 id="round-title">&#x12D9;&#x122D; #1</h1></div>
   <div class="top-scores">
     <div class="score-box"><span>PLAY</span><strong id="play-bal">0.00</strong></div>
     <div class="score-box win"><span>WIN</span><strong id="win-bal">0.00</strong></div>
@@ -3643,7 +3651,12 @@ INDEX_HTML = r"""<!doctype html>
       <span class="gt-art jet-art"><span class="jet-trail"></span><span class="gt-emoji">✈️</span></span>
       <span class="gt-name">Sky Jet</span><i class="gt-sub">ጄቱ ሳይወድቅ ብርዎን ያውጡ</i><span class="gt-play">ተጫወት ▶</span>
     </button>
-    <div class="gtile g-soon"><span class="gt-emoji">🎲</span><span class="gt-name">ዳማ</span><i class="gt-sub">በቅርብ ቀን</i></div>
+    <button type="button" class="gtile g-dama" id="lobby-dama" style="display:none" onclick="switchTab('dama')">
+      <span class="gt-shine"></span><em id="lobby-dama-test" class="test-badge gt-test">ሙከራ</em>
+      <span class="gt-art dama-art"><span class="dm-mini"><i class="a"></i><i class="b"></i><i class="a"></i><i class="b"></i><i class="b"></i><i class="a"></i><i class="b"></i><i class="a"></i></span></span>
+      <span class="gt-name">ዳማ</span><i class="gt-sub">ከሌላ ተጫዋች ጋር · አሸናፊው ይወስዳል</i><span class="gt-play">ተጫወት ▶</span>
+    </button>
+    <div class="gtile g-soon" id="lobby-dama-soon"><span class="gt-emoji">🎲</span><span class="gt-name">ዳማ</span><i class="gt-sub">በቅርብ ቀን</i></div>
     <div class="gtile g-soon"><span class="gt-emoji">🃏</span><span class="gt-name">ካርታ</span><i class="gt-sub">በቅርብ ቀን</i></div>
   </div>
 </section>
@@ -3731,6 +3744,32 @@ INDEX_HTML = r"""<!doctype html>
   </div>
   <div class="jt-bets" id="jt-bets"></div>
   <div class="hint" id="jt-foot"></div>
+</section>
+
+<section class="ar-section" id="dama-section" style="display:none;">
+  <div class="ar-top"><button type="button" class="ar-back" onclick="switchTab('lobby')">&#8592;</button><span class="ar-title">🎲 ዳማ <em id="dm-test" class="test-badge">ሙከራ</em></span><div class="ar-bal"><small>ሂሳብ</small><b id="dm-bal">0.00</b></div></div>
+  <div id="dm-lobby">
+    <div class="dm-box">
+      <b>አዲስ ጠረጴዛ ክፈት</b>
+      <div class="dm-chips" id="dm-chips"></div>
+      <div class="dm-row"><input type="number" id="dm-stake" inputmode="numeric" placeholder="ውርርድ (ብር)"><button type="button" id="dm-create" class="primary-btn">ጠረጴዛ ክፈት</button></div>
+      <div class="dm-note" id="dm-prize-note"></div>
+    </div>
+    <h3 class="dm-h">ክፍት ጠረጴዛዎች</h3>
+    <div id="dm-open"><div class="dm-empty">ጠረጴዛ የለም — አንድ ይክፈቱ</div></div>
+    <div class="dm-note">8×8 ሰሌዳ · 16 ድንጋይ · ወደ ፊት ወይም ወደ ጎን አንድ ቤት · መብላት ግዴታ ነው · ድንጋይ መጨረሻ ሲደርስ ንጉሥ ይሆናል · ለእያንዳንዱ እንቅስቃሴ <span id="dm-sec">90</span> ሰከንድ አለዎት፤ ጊዜ ካለፈ ይሸነፋሉ።</div>
+  </div>
+  <div id="dm-wait" style="display:none">
+    <div class="dm-wait-box"><div class="dm-spin"></div><b>ተቃዋሚ በመጠበቅ ላይ…</b><div class="dm-note" id="dm-wait-info"></div><button type="button" id="dm-cancel" class="primary-btn" style="background:#6b7280">ጠረጴዛውን ዝጋ (ብር ይመለሳል)</button></div>
+  </div>
+  <div id="dm-game" style="display:none">
+    <div class="dm-bar"><span>ተቃዋሚ: <b id="dm-opp"></b></span><span class="dm-timer" id="dm-timer"></span></div>
+    <div class="dm-turn" id="dm-turn"></div>
+    <div class="dm-board" id="dm-board"></div>
+    <div class="dm-bar"><span>ውርርድ <b id="dm-gstake"></b> · ሽልማት <b id="dm-gprize"></b> ብር</span><button type="button" id="dm-resign" class="dm-resign">ተወ</button></div>
+  </div>
+  <div id="dm-result" class="dm-result" style="display:none"><div class="dm-result-box"><div class="dm-result-t" id="dm-result-t"></div><div id="dm-result-s"></div><button type="button" id="dm-result-ok" class="primary-btn">ቀጥል</button></div></div>
+  <div class="ar-msg" id="dm-msg"></div>
 </section>
 
 <nav class="bottom-nav">
@@ -4080,6 +4119,42 @@ input,select{width:100%;background:var(--panel2);border:1px solid var(--line);pa
 .kn-lang{font-size:10px;padding:2px 5px;margin-left:0;white-space:nowrap}
 .kn-menu{padding:2px 6px}
 .test-badge{font-size:9px}
+
+.g-dama{background:linear-gradient(160deg,#c47a2a,#7a3f12 55%,#2e1706);--glow:rgba(255,170,60,.5)}
+.dama-art{min-height:64px}
+.dm-mini{display:grid;grid-template-columns:repeat(4,22px);gap:3px;padding:6px;border-radius:8px;background:repeating-conic-gradient(#e9c98a 0 25%,#8b5a2b 0 50%) 0 0/44px 44px}
+.dm-mini i{width:22px;height:22px;border-radius:50%;box-shadow:inset 0 -3px 5px rgba(0,0,0,.4);animation:gtbob 2.5s ease-in-out infinite}
+.dm-mini i.a{background:radial-gradient(circle at 30% 25%,#ffe97a,#d99a00)}.dm-mini i.b{background:radial-gradient(circle at 30% 25%,#ff8a8a,#b51d1d)}
+.dm-box{background:#0e1f15;border:1px solid #1f3a2e;border-radius:14px;padding:12px;margin-bottom:10px;display:grid;gap:8px}
+.dm-chips{display:flex;flex-wrap:wrap;gap:6px}
+.dm-chips button{padding:6px 12px;border-radius:20px;border:1px solid #2f6b43;background:#12301d;color:#fff;font-weight:800}
+.dm-row{display:flex;gap:8px}.dm-row input{flex:1;padding:9px;border-radius:10px;border:1px solid #1f3a2e;background:#0b140f;color:#fff;font-size:15px}
+.dm-note{font-size:11px;opacity:.8;line-height:1.5;margin-top:4px}
+.dm-h{font-size:14px;margin:10px 0 6px;color:var(--gold)}
+.dm-empty{padding:14px;text-align:center;opacity:.7;font-size:13px}
+.dm-tbl{display:flex;align-items:center;justify-content:space-between;gap:8px;background:#102d19;border:1px solid #20552d;border-radius:12px;padding:10px;margin-bottom:8px;font-size:13px}
+.dm-tbl b{color:var(--gold)}.dm-tbl button{padding:8px 14px;border-radius:20px;border:0;background:linear-gradient(90deg,#ffb020,#ff7a18);color:#1a0d00;font-weight:900}
+.dm-wait-box{display:grid;gap:10px;justify-items:center;text-align:center;padding:26px 10px}
+.dm-spin{width:42px;height:42px;border-radius:50%;border:4px solid #2f6b43;border-top-color:#ffe629;animation:dmspin 1s linear infinite}
+@keyframes dmspin{to{transform:rotate(360deg)}}
+.dm-bar{display:flex;justify-content:space-between;align-items:center;font-size:13px;margin:6px 2px}
+.dm-timer{font-weight:900;color:#ffe629;font-size:16px}.dm-timer.low{color:#ff5d5d}
+.dm-turn{text-align:center;font-weight:900;padding:7px;border-radius:10px;background:#12301d;margin-bottom:6px;font-size:14px}
+.dm-turn.me{background:linear-gradient(90deg,#0f8a3c,#1fbf5a)}
+.dm-board{display:grid;grid-template-columns:repeat(8,1fr);width:100%;aspect-ratio:1;border-radius:10px;overflow:hidden;border:3px solid #5a3a1a;box-shadow:0 6px 18px rgba(0,0,0,.5)}
+.dm-sq{position:relative;display:flex;align-items:center;justify-content:center;background:#e9c98a}
+.dm-sq.d{background:#8b5a2b}
+.dm-sq.last{box-shadow:inset 0 0 0 3px rgba(255,230,41,.8)}
+.dm-sq.sel{box-shadow:inset 0 0 0 3px #39d66f;background:#b7e8a8}
+.dm-sq.to::after{content:"";width:34%;height:34%;border-radius:50%;background:rgba(57,214,111,.85)}
+.dm-sq.can{box-shadow:inset 0 0 0 2px rgba(57,214,111,.9)}
+.dm-pc{width:78%;height:78%;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:clamp(12px,4.4vw,22px);color:#fff;box-shadow:inset 0 -4px 6px rgba(0,0,0,.4),0 3px 5px rgba(0,0,0,.5)}
+.dm-pc.me{background:radial-gradient(circle at 30% 25%,#ffe97a,#d99a00);color:#4a3200}
+.dm-pc.op{background:radial-gradient(circle at 30% 25%,#ff8a8a,#b51d1d)}
+.dm-resign{padding:7px 14px;border-radius:18px;border:1px solid #8a3a3a;background:#3a1414;color:#ffb0b0;font-weight:800}
+.dm-result{position:fixed;inset:0;background:rgba(0,0,0,.8);display:flex;align-items:center;justify-content:center;z-index:2100;padding:20px}
+.dm-result-box{background:#0e1f15;border:2px solid var(--gold);border-radius:18px;padding:24px 18px;text-align:center;display:grid;gap:12px;min-width:250px}
+.dm-result-t{font-size:26px;font-weight:900;color:var(--gold)}
 
 .lobby{margin-top:6px}
 .ad-slider{position:relative;margin:2px 0 12px;border-radius:18px;overflow:hidden;box-shadow:0 8px 24px rgba(0,0,0,.5);border:1px solid rgba(255,230,41,.35)}
@@ -4466,9 +4541,9 @@ function render() {
   document.getElementById('prize-amt').textContent = Number(model.prize_payout || 0).toFixed(2);
   document.getElementById('prize-cards').textContent = (model.phase === 'selecting' && (model.taken_cards || []).length) ? '\u00B7 ' + (model.taken_cards || []).length + ' \u12AB\u122D\u12F5' : '';
   renderBonusUI();
-  const kl = (['keno', 'lobby', 'chicken', 'jet'].indexOf(tab) >= 0);
+  const kl = (['keno', 'lobby', 'chicken', 'jet', 'dama'].indexOf(tab) >= 0);
   const pbar = document.getElementById('prize-bar'); if (pbar) pbar.style.display = kl ? 'none' : '';
-  const bi = document.querySelector('.brand-info'); if (bi) bi.style.visibility = (['keno', 'chicken', 'jet'].indexOf(tab) >= 0) ? 'hidden' : '';
+  const bi = document.querySelector('.brand-info'); if (bi) bi.style.visibility = (['keno', 'chicken', 'jet', 'dama'].indexOf(tab) >= 0) ? 'hidden' : '';
   if (kl) ['bonus-live', 'bonus-next'].forEach(id => { const e = document.getElementById(id); if (e) e.style.display = 'none'; });
   { const e = document.getElementById('nav-keno'); if (e) e.style.display = model.keno_visible ? '' : 'none'; }
   { const e = document.getElementById('nav-lobby'); if (e) e.style.display = ''; }
@@ -4492,11 +4567,11 @@ function render() {
     } else { bb.style.display = 'none'; }
   }
   document.getElementById('current').textContent = model.current_number ?? '\u2014';
-  ['current', 'call-count'].forEach(id => { const e = document.getElementById(id); if (e) e.style.display = (['keno', 'chicken', 'jet'].indexOf(tab) >= 0) ? 'none' : ''; });
+  ['current', 'call-count'].forEach(id => { const e = document.getElementById(id); if (e) e.style.display = (['keno', 'chicken', 'jet', 'dama'].indexOf(tab) >= 0) ? 'none' : ''; });
   const calls = (model.called_numbers || []).length;
   document.getElementById('call-count').textContent = (model.phase === 'playing' || model.phase === 'finished') && calls ? ('\u1325\u122A ' + calls + '/75') : '';
 
-  if (model.current_number) { if (['keno', 'lobby', 'chicken', 'jet'].indexOf(tab) >= 0) lastSpokenNum = model.current_number; else speakNumber(model.current_number); }
+  if (model.current_number) { if (['keno', 'lobby', 'chicken', 'jet', 'dama'].indexOf(tab) >= 0) lastSpokenNum = model.current_number; else speakNumber(model.current_number); }
   else lastSpokenNum = null;
 
   document.getElementById('selection-panel').style.display = (isBingo && isSelecting) ? 'block' : 'none';
@@ -4508,10 +4583,13 @@ function render() {
   document.getElementById('keno-section').style.display = tab === 'keno' ? 'block' : 'none';
   document.getElementById('lobby-section').style.display = tab === 'lobby' ? 'block' : 'none';
   document.getElementById('chicken-section').style.display = tab === 'chicken' ? 'block' : 'none';
+  document.getElementById('dama-section').style.display = tab === 'dama' ? 'block' : 'none';
+  { const dv = !!model.dama_visible; const a = document.getElementById('lobby-dama'), b2 = document.getElementById('lobby-dama-soon'), c2 = document.getElementById('lobby-dama-test');
+    if (a) a.style.display = dv ? '' : 'none'; if (b2) b2.style.display = dv ? 'none' : ''; if (c2) c2.style.display = model.dama_test ? 'inline-block' : 'none'; }
   document.getElementById('jet-section').style.display = tab === 'jet' ? 'block' : 'none';
   const nowS = Date.now() / 1000 + clockOffset;
   const banner = document.getElementById('phase-banner');
-  document.getElementById('win-overlay').style.display = (model.phase === 'finished' && ['keno', 'lobby', 'chicken', 'jet'].indexOf(tab) < 0) ? 'flex' : 'none';
+  document.getElementById('win-overlay').style.display = (model.phase === 'finished' && ['keno', 'lobby', 'chicken', 'jet', 'dama'].indexOf(tab) < 0) ? 'flex' : 'none';
   if (model.phase === 'selecting') {
     const rem = Math.max(0, Math.floor(model.selection_ends_at - nowS));
     banner.className = 'phase-banner';
@@ -4524,7 +4602,7 @@ function render() {
     banner.textContent = '\uD83C\uDFC6 BINGO! ' + w.map(x => x.name + ' (\u12AB\u122D\u12F5 #' + x.card_id + ')').join(', ') +
       ' \u2014 ' + (w[0] ? w[0].prize : 0) + ' ETB \u00B7 \u12A0\u12F2\u1235 \u12D9\u122D \u1260 ' + rem + ' \u1230';
     banner.style.display = isBingo ? 'block' : 'none';
-    if (announcedRound !== model.round) { announcedRound = model.round; if (['keno', 'lobby', 'chicken', 'jet'].indexOf(tab) < 0) { announceBingo(); if (model.win_info && model.win_info.bonus > 0) setTimeout(bonusFanfare, 1100); } }
+    if (announcedRound !== model.round) { announcedRound = model.round; if (['keno', 'lobby', 'chicken', 'jet', 'dama'].indexOf(tab) < 0) { announceBingo(); if (model.win_info && model.win_info.bonus > 0) setTimeout(bonusFanfare, 1100); } }
     document.getElementById('win-names').textContent = w.map(x => x.name + ' \u2014 \u12AB\u122D\u12F5 #' + x.card_id).join('\n');
     document.getElementById('win-prize').textContent = '\u123D\u120D\u121B\u1275: ' + (w[0] ? w[0].prize : 0) + ' \u1265\u122D' + (w.length > 1 ? ' (\u1208\u12A5\u12EB\u1295\u12F3\u1295\u12F3\u1278\u12CD)' : '');
     renderWinCards(w, model.round);
@@ -4630,15 +4708,145 @@ async function action(path, body = {}) {
 
 window.switchTab = function (t) {
   tab = t;
-  document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === t || ((t === 'chicken' || t === 'jet') && b.dataset.tab === 'lobby')));
+  document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === t || ((t === 'chicken' || t === 'jet' || t === 'dama') && b.dataset.tab === 'lobby')));
   render();
   if (t === 'rank') loadRank();
   if (t === 'lobby') loadAds();
   if (t === 'wallet') loadBonuses();
   if (t === 'keno') kenoRefresh();
   if (t === 'chicken') { chHold = false; chDiffShown = null; chRefresh(); }
+  if (t === 'dama') { dmPath = []; dmSig = ''; dmOpenSig = ''; dmRefresh(); }
   if (t === 'jet') { jtRefresh(); if (!jRaf) jtDraw(); }
 };
+
+
+// ===== v29 Dama (the server decides everything; this is only the picture) =====
+let dmSig = '', dmOpenSig = '', dmS = null, dmBusy = false, dmPath = [], dmDismissed = 0, dmFetchedAt = 0, dmChipsDone = false;
+const dmEl = id => document.getElementById(id);
+function dmFlip() { return dmS && dmS.game && dmS.game.seat === 2; }
+async function dmRefresh() {
+  if (tab !== 'dama' || dmBusy) return;
+  try { dmS = await api('/api/miniapp/dama'); dmFetchedAt = Date.now(); dmRender(); } catch (e) { dmEl('dm-msg').textContent = e.message || ''; }
+}
+async function dmCall(path, body) {
+  if (dmBusy) return null;
+  dmBusy = true;
+  try { const d = await api(path, 'POST', body || {}); dmS = d; dmFetchedAt = Date.now(); dmPath = []; dmRender(); return d; }
+  catch (e) { toast(e.message || 'Error'); return null; }
+  finally { dmBusy = false; }
+}
+function dmRender() {
+  if (!dmS) return;
+  const g = dmS.game;
+  dmEl('dm-bal').textContent = Number(dmS.balance || 0).toFixed(2);
+  dmEl('dm-test').style.display = dmS.test ? 'inline-block' : 'none';
+  dmEl('dm-sec').textContent = dmS.move_seconds;
+  if (!dmChipsDone) {
+    dmChipsDone = true;
+    const box = dmEl('dm-chips');
+    [10, 20, 50, 100, 200, 500].filter(v => v >= dmS.min_bet && v <= dmS.max_bet).forEach(v => {
+      const b = document.createElement('button'); b.type = 'button'; b.textContent = v; b.onclick = () => { dmEl('dm-stake').value = v; dmNote(); }; box.appendChild(b);
+    });
+  }
+  const showGame = g && (g.status === 'active' || (g.status === 'done' && g.id !== dmDismissed));
+  const showWait = g && g.status === 'open';
+  dmEl('dm-lobby').style.display = (!showGame && !showWait) ? '' : 'none';
+  dmEl('dm-wait').style.display = showWait ? '' : 'none';
+  dmEl('dm-game').style.display = showGame ? '' : 'none';
+  dmEl('dm-result').style.display = (g && g.status === 'done' && g.id !== dmDismissed) ? 'flex' : 'none';
+  if (showWait) dmEl('dm-wait-info').textContent = '\u12CD\u122D\u122D\u12F5 ' + g.stake + ' \u1265\u122D \u00B7 \u123D\u120D\u121B\u1275 ' + g.prize + ' \u1265\u122D';
+  if (!showGame && !showWait) dmRenderOpen();
+  if (showGame) dmRenderGame(g);
+  if (g && g.status === 'done' && g.id !== dmDismissed) dmRenderResult(g);
+}
+function dmNote() {
+  const v = Number(dmEl('dm-stake').value || 0);
+  dmEl('dm-prize-note').textContent = v > 0 ? ('\u1201\u1208\u1271\u121D \u1270\u132B\u12CB\u127D ' + v + ' \u1265\u122D \u12EB\u1235\u12ED\u12DB\u1209\u1364 \u12A0\u1238\u1293\u134A\u12CD \u12A8' + (v * 2) + ' \u1265\u122D \u120B\u12ED \u12E8\u1263\u1208\u1264\u1271 \u12F5\u122D\u123B \u1270\u1240\u1295\u1236 \u12ED\u12C8\u1235\u12F3\u120D\u1362') : '';
+}
+function dmRenderOpen() {
+  const box = dmEl('dm-open');
+  const rows = dmS.open || [];
+  const osig = JSON.stringify(rows);
+  if (osig === dmOpenSig && box.firstChild) return;
+  dmOpenSig = osig; box.innerHTML = '';
+  if (!rows.length) { box.innerHTML = '<div class="dm-empty">\u1320\u1228\u1334\u12DB \u12E8\u1208\u121D \u2014 \u12A0\u1295\u12F5 \u12ED\u12AD\u1348\u1271</div>'; return; }
+  rows.forEach(r => {
+    const d = document.createElement('div'); d.className = 'dm-tbl';
+    const i = document.createElement('span'); i.innerHTML = '<b>' + r.stake + '</b> \u1265\u122D \u00B7 \u123D\u120D\u121B\u1275 <b>' + r.prize + '</b> \u00B7 ' + r.by;
+    const b = document.createElement('button'); b.type = 'button'; b.textContent = r.mine ? '\u12DD\u130B' : '\u1270\u1240\u120B\u1240\u120D';
+    b.onclick = () => r.mine ? dmCall('/api/miniapp/dama/cancel', { id: r.id }) : dmCall('/api/miniapp/dama/join', { id: r.id });
+    d.append(i, b); box.appendChild(d);
+  });
+}
+function dmCoord(R, C) { return dmFlip() ? [7 - R, 7 - C] : [R, C]; }
+function dmRenderGame(g) {
+  const sig = [g.id, g.n, g.status, g.turn, g.seat, JSON.stringify(dmPath), (g.legal || []).length].join(':');
+  if (sig === dmSig) { dmTick(); return; }
+  dmSig = sig;
+  dmEl('dm-opp').textContent = g.opp;
+  dmEl('dm-gstake').textContent = g.stake; dmEl('dm-gprize').textContent = g.prize;
+  const myTurn = g.status === 'active' && g.turn === g.seat;
+  const t = dmEl('dm-turn');
+  t.className = 'dm-turn' + (myTurn ? ' me' : '');
+  t.textContent = g.status !== 'active' ? '\u1328\u12CB\u1273\u12CD \u12A0\u1265\u1245\u1277\u120D' : (myTurn ? ('\u1270\u122B\u12CE \u1290\u12CD' + (g.must_capture ? ' \u00B7 \u1218\u1265\u120B\u1275 \u130D\u12F4\u1273 \u1290\u12CD' : '')) : '\u12E8\u1270\u1243\u12CB\u121A \u1270\u122B');
+  dmEl('dm-resign').style.display = g.status === 'active' ? '' : 'none';
+  const board = g.board, legal = myTurn ? (g.legal || []) : [];
+  const starts = new Set(legal.map(p => p[0][0] + ',' + p[0][1]));
+  const last = new Set(); if (g.last) (g.last.path || []).forEach(p => last.add(p[0] + ',' + p[1]));
+  const nextSq = new Set();
+  if (dmPath.length) legal.forEach(p => { if (p.length > dmPath.length && dmPath.every((q, i) => p[i][0] === q[0] && p[i][1] === q[1])) nextSq.add(p[dmPath.length][0] + ',' + p[dmPath.length][1]); });
+  const el = dmEl('dm-board'); el.innerHTML = '';
+  for (let R = 0; R < 8; R++) for (let C = 0; C < 8; C++) {
+    const [r, c] = dmCoord(R, C), key = r + ',' + c, v = board[r][c];
+    const sq = document.createElement('div'); sq.className = 'dm-sq' + ((R + C) % 2 ? ' d' : '');
+    if (last.has(key)) sq.classList.add('last');
+    if (dmPath.length && dmPath[0][0] === r && dmPath[0][1] === c) sq.classList.add('sel');
+    else if (myTurn && !dmPath.length && starts.has(key)) sq.classList.add('can');
+    if (nextSq.has(key)) sq.classList.add('to');
+    if (v) {
+      const mine = (v === 1 || v === 3) === (g.seat === 1);
+      const pc = document.createElement('div'); pc.className = 'dm-pc ' + (mine ? 'me' : 'op'); pc.textContent = (v === 3 || v === 4) ? '\u265B' : ''; sq.appendChild(pc);
+    }
+    sq.onclick = () => dmTap(r, c);
+    el.appendChild(sq);
+  }
+  dmTick();
+}
+function dmTick() {
+  const g = dmS && dmS.game; const t = dmEl('dm-timer'); if (!t) return;
+  if (!g || g.status !== 'active') { t.textContent = ''; return; }
+  const left = Math.max(0, g.left - Math.floor((Date.now() - dmFetchedAt) / 1000));
+  t.textContent = '\u23F1 ' + left; t.className = 'dm-timer' + (left <= 15 ? ' low' : '');
+}
+async function dmTap(r, c) {
+  const g = dmS && dmS.game; if (!g || g.status !== 'active' || g.turn !== g.seat || dmBusy) return;
+  const legal = g.legal || [];
+  const matches = p => dmPath.every((q, i) => p[i] && p[i][0] === q[0] && p[i][1] === q[1]);
+  if (dmPath.length) {
+    const cand = legal.filter(p => p.length > dmPath.length && matches(p) && p[dmPath.length][0] === r && p[dmPath.length][1] === c);
+    if (cand.length) {
+      dmPath.push([r, c]);
+      const done = legal.find(p => p.length === dmPath.length && matches(p));
+      if (done) { await dmCall('/api/miniapp/dama/move', { id: g.id, path: dmPath }); return; }
+      dmRenderGame(g); return;
+    }
+  }
+  if (legal.some(p => p[0][0] === r && p[0][1] === c)) { dmPath = [[r, c]]; dmRenderGame(g); }
+  else { dmPath = []; dmRenderGame(g); }
+}
+function dmRenderResult(g) {
+  const won = g.winner === g.seat, draw = g.winner === 0;
+  dmEl('dm-result-t').textContent = draw ? '\u12A5\u12A9\u120D \u12C8\u1321' : (won ? '\uD83C\uDFC6 \u12A0\u1238\u1290\u1349!' : '\u1270\u1238\u1290\u1349');
+  const why = { timeout: '\u130A\u12DC \u12A0\u1208\u1240', resigned: '\u1270\u12C8', 'all captured': '\u1201\u1209\u121D \u12F5\u1295\u130B\u12EE\u127D \u1270\u1260\u1209', blocked: '\u1218\u1295\u1240\u1233\u1240\u1235 \u12A0\u120D\u1270\u127B\u1208\u121D', draw: '\u121B\u1295\u121D \u12A0\u120B\u1238\u1290\u1348\u121D' }[g.reason] || '';
+  dmEl('dm-result-s').textContent = (draw ? '\u12CD\u122D\u122D\u12F5\u12CE \u1270\u1218\u120D\u1237\u120D' : (won ? ('+' + g.payout + ' \u1265\u122D') : ('-' + g.stake + ' \u1265\u122D'))) + (why ? ' \u00B7 ' + why : '');
+}
+dmEl('dm-stake').oninput = dmNote;
+dmEl('dm-create').onclick = () => dmCall('/api/miniapp/dama/create', { stake: Number(dmEl('dm-stake').value) });
+dmEl('dm-cancel').onclick = () => { const g = dmS && dmS.game; if (g) dmCall('/api/miniapp/dama/cancel', { id: g.id }); };
+dmEl('dm-resign').onclick = () => { const g = dmS && dmS.game; if (g && confirm('\u1208\u1218\u1270\u12CD \u12A5\u122D\u130D\u1320\u129B \u1290\u12CE\u1275?')) dmCall('/api/miniapp/dama/resign', { id: g.id }); };
+dmEl('dm-result-ok').onclick = () => { const g = dmS && dmS.game; if (g) dmDismissed = g.id; dmPath = []; dmRender(); dmRefresh(); };
+setInterval(dmRefresh, 1200);
+setInterval(() => { if (tab === 'dama') dmTick(); }, 500);
 
 let adTimer = null;
 async function loadAds() {
@@ -4707,7 +4915,7 @@ async function loadRank() {
     if (wk) {
       if (d.week_left !== null && d.week_left !== undefined) {
         const dd = Math.floor(d.week_left / 86400), hh = Math.floor((d.week_left % 86400) / 3600), mm = Math.floor((d.week_left % 3600) / 60);
-        wk.textContent = '\u23F3 \u1233\u121D\u1295\u1271 \u12AB\u120D\u1218\u1320\u1260\u1275 \u1240\u122D\u1277\u120D: ' + (dd ? dd + ' \u1240\u1295 ' : '') + hh + ' \u1230\u12D3\u1275 ' + mm + ' \u12F0\u1242\u1243';
+        wk.textContent = '⏳ ሳምንቱ እስኪያበቃ የቀረው: ' + (dd ? dd + ' ቀን ' : '') + hh + ' ሰዓት ' + mm + ' ደቂቃ';
         wk.style.display = '';
       } else wk.style.display = 'none';
     }
@@ -4716,11 +4924,11 @@ async function loadRank() {
       lw.innerHTML = '';
       const prev = d.last_week || [];
       if (prev.length) {
-        const h = document.createElement('h3'); h.textContent = '\uD83C\uDFC5 \u12E8\u1263\u1208\u1348\u12CD \u1233\u121D\u1295\u1275 \u12A0\u1238\u1293\u134A\u12CE\u127D'; lw.appendChild(h);
+        const h = document.createElement('h3'); h.textContent = '🏅 የባለፈው ሳምንት አሸናፊዎች'; lw.appendChild(h);
         prev.forEach((r, k) => {
           const row = document.createElement('div');
-          const a = document.createElement('span'); a.textContent = ['\uD83E\uDD47', '\uD83E\uDD48', '\uD83E\uDD49'][k] + ' ' + r.name;
-          const b = document.createElement('span'); b.textContent = r.cards + ' \u12AB\u122D\u12F6\u127D';
+          const a = document.createElement('span'); a.textContent = ['🥇', '🥈', '🥉'][k] + ' ' + r.name;
+          const b = document.createElement('span'); b.textContent = r.cards + ' ካርዶች';
           row.append(a, b); lw.appendChild(row);
         });
         lw.style.display = '';
@@ -7059,8 +7267,671 @@ def api_jet_cash():
     return jsonify({"ok": True, "win": pay})
 
 
+# ------------------------------ ዳማ (Dama) ------------------------------
+# Board 8x8. 0 empty, 1 = player-1 man, 2 = player-2 man, 3 = player-1 king, 4 = player-2 king.
+# Each player has 16 men on his second and third row. Men move 1 step FORWARD or SIDEWAYS and capture by jumping
+# over an enemy man that is next to them (forward or sideways) onto the empty square behind it. A capture is
+# compulsory and a capture chain must be finished. A man that reaches the last row becomes a king (ንጉሥ): it
+# moves any distance in a straight line (up, down, left, right) and captures from a distance.
+DAMA_DIRS = ((-1, 0), (1, 0), (0, -1), (0, 1))
+
+
+def dama_new_board():
+    b = [[0] * 8 for _ in range(8)]
+    for r in (1, 2):
+        for c in range(8):
+            b[r][c] = 2          # player 2 starts on top and moves down
+    for r in (5, 6):
+        for c in range(8):
+            b[r][c] = 1          # player 1 starts at the bottom and moves up
+    return b
+
+
+def _dama_owner(v):
+    return 0 if v == 0 else (1 if v in (1, 3) else 2)
+
+
+def _dama_in(r, c):
+    return 0 <= r < 8 and 0 <= c < 8
+
+
+def _dama_capture_chains(b, r, c, piece, player, path, caps, out):
+    """Depth-first search of every capture chain of ONE piece (the piece is already lifted off the board).
+    Only maximal chains are kept (a chain must go on while a further capture exists)."""
+    found = False
+    king = piece in (3, 4)
+    fwd = -1 if player == 1 else 1
+    for dr, dc in DAMA_DIRS:
+        if king:
+            rr, cc = r + dr, c + dc
+            while _dama_in(rr, cc) and b[rr][cc] == 0:
+                rr += dr
+                cc += dc
+            if not _dama_in(rr, cc) or _dama_owner(b[rr][cc]) in (0, player):
+                continue
+            er, ec = rr, cc                     # the enemy piece that would be jumped
+            lr, lc = er + dr, ec + dc
+            lands = []
+            while _dama_in(lr, lc) and b[lr][lc] == 0:
+                lands.append((lr, lc))
+                lr += dr
+                lc += dc
+            if not lands:
+                continue
+            taken = b[er][ec]
+            b[er][ec] = 0
+            for (lr, lc) in lands:
+                found = True
+                _dama_capture_chains(b, lr, lc, piece, player, path + [(lr, lc)], caps + [(er, ec)], out)
+            b[er][ec] = taken
+        else:
+            if dr == -fwd:
+                continue                        # a man never captures backwards
+            er, ec = r + dr, c + dc
+            lr, lc = r + 2 * dr, c + 2 * dc
+            if (_dama_in(lr, lc) and _dama_owner(b[er][ec]) not in (0, player) and b[lr][lc] == 0):
+                found = True
+                taken = b[er][ec]
+                b[er][ec] = 0
+                _dama_capture_chains(b, lr, lc, piece, player, path + [(lr, lc)], caps + [(er, ec)], out)
+                b[er][ec] = taken
+    if not found and len(path) > 1:
+        out.append({"path": list(path), "caps": list(caps)})
+
+
+def dama_legal_moves(board, player):
+    """All legal moves of `player`: [{'path': [(r,c) from, (r,c) ...], 'caps': [(r,c) ...]}].
+    If any capture exists only captures are legal."""
+    b = [row[:] for row in board]
+    caps_out = []
+    for r in range(8):
+        for c in range(8):
+            v = b[r][c]
+            if _dama_owner(v) != player:
+                continue
+            b[r][c] = 0
+            _dama_capture_chains(b, r, c, v, player, [(r, c)], [], caps_out)
+            b[r][c] = v
+    if caps_out:
+        return caps_out
+    moves = []
+    fwd = -1 if player == 1 else 1
+    for r in range(8):
+        for c in range(8):
+            v = b[r][c]
+            if _dama_owner(v) != player:
+                continue
+            if v in (3, 4):
+                for dr, dc in DAMA_DIRS:
+                    rr, cc = r + dr, c + dc
+                    while _dama_in(rr, cc) and b[rr][cc] == 0:
+                        moves.append({"path": [(r, c), (rr, cc)], "caps": []})
+                        rr += dr
+                        cc += dc
+            else:
+                for dr, dc in ((fwd, 0), (0, -1), (0, 1)):
+                    rr, cc = r + dr, c + dc
+                    if _dama_in(rr, cc) and b[rr][cc] == 0:
+                        moves.append({"path": [(r, c), (rr, cc)], "caps": []})
+    return moves
+
+
+def dama_apply(board, player, move):
+    """Return the new board after `move` (a dict from dama_legal_moves)."""
+    b = [row[:] for row in board]
+    (r0, c0) = move["path"][0]
+    (r1, c1) = move["path"][-1]
+    v = b[r0][c0]
+    b[r0][c0] = 0
+    for (er, ec) in move["caps"]:
+        b[er][ec] = 0
+    if v == 1 and r1 == 0:
+        v = 3
+    elif v == 2 and r1 == 7:
+        v = 4
+    b[r1][c1] = v
+    return b
+
+
+def dama_find_move(board, player, path):
+    """The legal move that has exactly this path (list of [r, c]) or None."""
+    try:
+        want = [(int(p[0]), int(p[1])) for p in path]
+    except (TypeError, ValueError, IndexError):
+        return None
+    for m in dama_legal_moves(board, player):
+        if m["path"] == want:
+            return m
+    return None
+
+
+def dama_count(board, player):
+    return sum(1 for row in board for v in row if _dama_owner(v) == player)
+
+
+# ---- Dama: tables, matchmaking, money ----
+DAMA_OPEN_SECONDS = 180        # a table nobody joins is closed after this long and the stake is returned
+DAMA_NO_CAPTURE_DRAW = 80      # this many moves in a row without a capture = draw (stakes returned)
+_dama_cfg_cache = {"t": 0.0, "v": None}
+
+
+def dama_init_tables():
+    with closing(db()) as con:
+        con.executescript("""
+        CREATE TABLE IF NOT EXISTS dama_games (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            p1 INTEGER NOT NULL,
+            p2 INTEGER,
+            stake REAL NOT NULL,
+            w1 TEXT NOT NULL DEFAULT 'credits',
+            w2 TEXT NOT NULL DEFAULT 'credits',
+            state TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'open',
+            winner INTEGER NOT NULL DEFAULT 0,
+            reason TEXT NOT NULL DEFAULT '',
+            payout REAL NOT NULL DEFAULT 0,
+            commission REAL NOT NULL DEFAULT 0,
+            deadline REAL NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            opened_at REAL NOT NULL DEFAULT 0
+        );
+        CREATE INDEX IF NOT EXISTS idx_dama_status ON dama_games(status);
+        """)
+        con.commit()
+
+
+def dama_cfg():
+    now = time.time()
+    if _dama_cfg_cache["v"] is not None and now - _dama_cfg_cache["t"] < 3:
+        return _dama_cfg_cache["v"]
+    with closing(db()) as con:
+        mn = max(1, int(setting_con(con, "dama_min_bet")))
+        mx = max(mn, int(setting_con(con, "dama_max_bet")))
+        v = {"enabled": setting_con(con, "dama_enabled") >= 1, "test": setting_con(con, "dama_test_label") >= 1,
+             "min_bet": mn, "max_bet": mx,
+             "percent": min(50.0, max(0.0, float(setting_con(con, "dama_house_percent")))),
+             "move_seconds": min(600, max(20, int(setting_con(con, "dama_move_seconds"))))}
+    _dama_cfg_cache["v"], _dama_cfg_cache["t"] = v, now
+    return v
+
+
+def dama_cfg_reset():
+    _dama_cfg_cache["v"] = None
+
+
+def dama_open_for(uid):
+    return bool(dama_cfg()["enabled"] or int(uid) in ADMIN_IDS)
+
+
+def dama_flags(uid):
+    try:
+        c = dama_cfg()
+        return {"dama_visible": bool(c["enabled"] or int(uid) in ADMIN_IDS), "dama_test": bool(c["test"])}
+    except Exception:
+        return {"dama_visible": False, "dama_test": False}
+
+
+def dama_prize(stake, pct=None):
+    pct = dama_cfg()["percent"] if pct is None else pct
+    pot = float(stake) * 2.0
+    return arcade_floor2(pot - arcade_floor2(pot * pct / 100.0))
+
+
+def dama_state_dump(st):
+    return json.dumps(st, separators=(",", ":"))
+
+
+def dama_new_state():
+    return {"b": dama_new_board(), "turn": 1, "since": 0, "n": 0, "last": None}
+
+
+def dama_active_of(con, uid):
+    return con.execute("SELECT * FROM dama_games WHERE status IN ('open','active') AND (p1=? OR p2=?) "
+                       "ORDER BY id DESC LIMIT 1", (int(uid), int(uid))).fetchone()
+
+
+def _dama_refund(con, uid, wallet, amount):
+    col = "win_credits" if wallet == "win_credits" else "credits"
+    con.execute("UPDATE users SET %s=%s+? WHERE user_id=?" % (col, col), (float(amount), int(uid)))
+
+
+def dama_finish(con, row, winner, reason):
+    """Close an ACTIVE game and pay out. winner = 1 | 2 | 0 (draw: both stakes go back).
+    Needs an open transaction; returns True if this call closed the game."""
+    cur = con.execute("UPDATE dama_games SET status='done' WHERE id=? AND status='active'", (row["id"],))
+    if not cur.rowcount:
+        return False
+    stake = float(row["stake"])
+    if winner in (1, 2):
+        pot = stake * 2.0
+        pay = dama_prize(stake)
+        com = round(pot - pay, 2)
+        wuid = int(row["p1"] if winner == 1 else row["p2"])
+        con.execute("UPDATE users SET win_credits=win_credits+? WHERE user_id=?", (pay, wuid))
+        con.execute("UPDATE dama_games SET winner=?, reason=?, payout=?, commission=? WHERE id=?",
+                    (winner, reason, pay, com, row["id"]))
+    else:
+        _dama_refund(con, row["p1"], row["w1"], stake)
+        _dama_refund(con, row["p2"], row["w2"], stake)
+        con.execute("UPDATE dama_games SET winner=0, reason=?, payout=0, commission=0 WHERE id=?", (reason, row["id"]))
+    return True
+
+
+def dama_sweep():
+    """Close tables nobody joined (stake back) and games where a player ran out of time (he loses)."""
+    now = time.time()
+    with arcade_lock, closing(db()) as con:
+        con.execute("BEGIN IMMEDIATE")
+        for r in con.execute("SELECT * FROM dama_games WHERE status='open' AND opened_at<?", (now - DAMA_OPEN_SECONDS,)).fetchall():
+            cur = con.execute("UPDATE dama_games SET status='cancelled', reason='nobody joined' WHERE id=? AND status='open'", (r["id"],))
+            if cur.rowcount:
+                _dama_refund(con, r["p1"], r["w1"], r["stake"])
+        for r in con.execute("SELECT * FROM dama_games WHERE status='active' AND deadline>0 AND deadline<?", (now,)).fetchall():
+            st = json.loads(r["state"])
+            dama_finish(con, r, 2 if int(st["turn"]) == 1 else 1, "timeout")
+        con.commit()
+
+
+def dama_create(uid, stake):
+    uid = int(uid)
+    if not dama_open_for(uid):
+        return False, "ዳማ ገና አልተከፈተም"
+    cfg = dama_cfg()
+    try:
+        stake = int(stake)
+    except (TypeError, ValueError):
+        return False, "የተሳሳተ መረጃ"
+    if stake < cfg["min_bet"] or stake > cfg["max_bet"]:
+        return False, "ውርርዱ ከ%d እስከ %d ብር መሆን አለበት" % (cfg["min_bet"], cfg["max_bet"])
+    dama_sweep()
+    with arcade_lock, closing(db()) as con:
+        con.execute("BEGIN IMMEDIATE")
+        if dama_active_of(con, uid):
+            con.rollback()
+            return False, "ክፍት ወይም የቀጠለ ጨዋታ አለዎት"
+        wallet, err = arcade_take(con, uid, stake)
+        if err:
+            con.rollback()
+            return False, err
+        cur = con.execute("INSERT INTO dama_games(p1, stake, w1, status, opened_at) VALUES(?,?,?,?,?)",
+                          (uid, float(stake), wallet, "open", time.time()))
+        con.commit()
+    return True, cur.lastrowid
+
+
+def dama_join(uid, gid):
+    uid = int(uid)
+    if not dama_open_for(uid):
+        return False, "ዳማ ገና አልተከፈተም"
+    dama_sweep()
+    with arcade_lock, closing(db()) as con:
+        con.execute("BEGIN IMMEDIATE")
+        row = con.execute("SELECT * FROM dama_games WHERE id=? AND status='open'", (int(gid),)).fetchone()
+        if not row:
+            con.rollback()
+            return False, "ይህ ጠረጴዛ አሁን የለም"
+        if int(row["p1"]) == uid:
+            con.rollback()
+            return False, "በራስዎ ጠረጴዛ ላይ መቀላቀል አይችሉም"
+        if dama_active_of(con, uid):
+            con.rollback()
+            return False, "ክፍት ወይም የቀጠለ ጨዋታ አለዎት"
+        wallet, err = arcade_take(con, uid, row["stake"])
+        if err:
+            con.rollback()
+            return False, err
+        # who plays first (and gets the bottom side) is decided by chance
+        a, a_w, b_, b_w = int(row["p1"]), row["w1"], uid, wallet
+        if random.SystemRandom().random() < 0.5:
+            a, a_w, b_, b_w = b_, b_w, a, a_w
+        con.execute("UPDATE dama_games SET p1=?, w1=?, p2=?, w2=?, status='active', state=?, deadline=? WHERE id=?",
+                    (a, a_w, b_, b_w, dama_state_dump(dama_new_state()), time.time() + dama_cfg()["move_seconds"], row["id"]))
+        con.commit()
+    return True, int(gid)
+
+
+def dama_cancel(uid, gid):
+    with arcade_lock, closing(db()) as con:
+        con.execute("BEGIN IMMEDIATE")
+        row = con.execute("SELECT * FROM dama_games WHERE id=? AND status='open' AND p1=?", (int(gid), int(uid))).fetchone()
+        if not row:
+            con.rollback()
+            return False, "ጠረጴዛው አሁን የለም"
+        con.execute("UPDATE dama_games SET status='cancelled', reason='cancelled' WHERE id=?", (row["id"],))
+        _dama_refund(con, row["p1"], row["w1"], row["stake"])
+        con.commit()
+    return True, "ok"
+
+
+def dama_move(uid, gid, path):
+    uid = int(uid)
+    dama_sweep()
+    with arcade_lock, closing(db()) as con:
+        con.execute("BEGIN IMMEDIATE")
+        row = con.execute("SELECT * FROM dama_games WHERE id=? AND status='active'", (int(gid),)).fetchone()
+        if not row or uid not in (int(row["p1"]), int(row["p2"])):
+            con.rollback()
+            return False, "ጨዋታው አሁን የለም"
+        st = json.loads(row["state"])
+        seat = 1 if uid == int(row["p1"]) else 2
+        if int(st["turn"]) != seat:
+            con.rollback()
+            return False, "ተራዎ አይደለም"
+        mv = dama_find_move(st["b"], seat, path)
+        if not mv:
+            con.rollback()
+            return False, "የተሳሳተ እንቅስቃሴ"
+        board = dama_apply(st["b"], seat, mv)
+        st["b"] = board
+        st["n"] = int(st["n"]) + 1
+        st["since"] = 0 if mv["caps"] else int(st["since"]) + 1
+        st["last"] = {"path": [list(p) for p in mv["path"]], "caps": [list(p) for p in mv["caps"]], "by": seat}
+        opp = 2 if seat == 1 else 1
+        st["turn"] = opp
+        winner, reason = None, ""
+        if dama_count(board, opp) == 0:
+            winner, reason = seat, "all captured"
+        elif not dama_legal_moves(board, opp):
+            winner, reason = seat, "blocked"
+        elif st["since"] >= DAMA_NO_CAPTURE_DRAW:
+            winner, reason = 0, "draw"
+        con.execute("UPDATE dama_games SET state=?, deadline=? WHERE id=?",
+                    (dama_state_dump(st), time.time() + dama_cfg()["move_seconds"], row["id"]))
+        if winner is not None:
+            row = con.execute("SELECT * FROM dama_games WHERE id=?", (row["id"],)).fetchone()
+            dama_finish(con, row, winner, reason)
+        con.commit()
+    return True, "ok"
+
+
+def dama_resign(uid, gid):
+    uid = int(uid)
+    with arcade_lock, closing(db()) as con:
+        con.execute("BEGIN IMMEDIATE")
+        row = con.execute("SELECT * FROM dama_games WHERE id=? AND status='active'", (int(gid),)).fetchone()
+        if not row or uid not in (int(row["p1"]), int(row["p2"])):
+            con.rollback()
+            return False, "ጨዋታው አሁን የለም"
+        dama_finish(con, row, 2 if uid == int(row["p1"]) else 1, "resigned")
+        con.commit()
+    return True, "ok"
+
+
+def dama_view(row, uid):
+    """What one player sees of his game."""
+    if not row:
+        return None
+    uid = int(uid)
+    seat = 1 if uid == int(row["p1"]) else (2 if row["p2"] is not None and uid == int(row["p2"]) else 0)
+    v = {"id": row["id"], "status": row["status"], "stake": float(row["stake"]), "prize": (float(row["payout"]) if row["status"] == "done" and float(row["payout"]) > 0 else dama_prize(row["stake"])),
+         "seat": seat, "winner": int(row["winner"]), "reason": row["reason"], "payout": float(row["payout"]),
+         "opp": keno_mask("", "", (row["p2"] if seat == 1 else row["p1"]) or 0) if row["p2"] is not None else ""}
+    if row["status"] in ("active", "done") and row["state"]:
+        st = json.loads(row["state"])
+        v.update({"board": st["b"], "turn": int(st["turn"]), "last": st["last"], "n": int(st["n"]),
+                  "left": max(0, int(row["deadline"] - time.time())) if row["status"] == "active" else 0})
+        if row["status"] == "active" and int(st["turn"]) == seat:
+            lm = dama_legal_moves(st["b"], seat)
+            v["legal"] = [[list(p) for p in m["path"]] for m in lm]
+            v["must_capture"] = any(m["caps"] for m in lm)
+    return v
+
+
+def dama_snapshot(uid):
+    dama_sweep()
+    cfg = dama_cfg()
+    with closing(db()) as con:
+        mine = dama_active_of(con, uid)
+        if not mine:
+            mine = con.execute("SELECT * FROM dama_games WHERE status='done' AND (p1=? OR p2=?) AND opened_at>? ORDER BY id DESC LIMIT 1",
+                               (int(uid), int(uid), 0)).fetchone()
+            if mine and (time.time() - (float(mine["deadline"]) or 0)) > 600:
+                mine = None
+        opens = con.execute("SELECT id, p1, stake FROM dama_games WHERE status='open' ORDER BY id DESC LIMIT 20").fetchall()
+    return {"balance": arcade_balance(uid), "min_bet": cfg["min_bet"], "max_bet": cfg["max_bet"], "test": bool(cfg["test"]),
+            "move_seconds": cfg["move_seconds"],
+            "open": [{"id": r["id"], "stake": float(r["stake"]), "prize": dama_prize(r["stake"]),
+                      "mine": int(r["p1"]) == int(uid), "by": keno_mask("", "", r["p1"])} for r in opens],
+            "game": dama_view(mine, uid)}
+
+
+@app.get("/api/miniapp/dama")
+def api_dama_state():
+    user = api_user()
+    if not user:
+        return json_error("Unauthorized", 401)
+    if not dama_open_for(user["id"]):
+        return json_error("ዳማ ገና አልተከፈተም", 403)
+    return jsonify(dama_snapshot(int(user["id"])))
+
+
+def _dama_call(fn, *args):
+    user = api_user()
+    if not user:
+        return json_error("Unauthorized", 401)
+    b = request.get_json(silent=True) or {}
+    ok, res = fn(int(user["id"]), *[b.get(a) for a in args])
+    if not ok:
+        return json_error(res)
+    return jsonify(dict(dama_snapshot(int(user["id"])), ok=True))
+
+
+@app.post("/api/miniapp/dama/create")
+def api_dama_create():
+    return _dama_call(dama_create, "stake")
+
+
+@app.post("/api/miniapp/dama/join")
+def api_dama_join():
+    return _dama_call(dama_join, "id")
+
+
+@app.post("/api/miniapp/dama/cancel")
+def api_dama_cancel():
+    return _dama_call(dama_cancel, "id")
+
+
+@app.post("/api/miniapp/dama/move")
+def api_dama_move():
+    return _dama_call(dama_move, "id", "path")
+
+
+@app.post("/api/miniapp/dama/resign")
+def api_dama_resign():
+    return _dama_call(dama_resign, "id")
+
+
+def dama_loop():
+    while True:
+        time.sleep(5)
+        try:
+            dama_sweep()
+        except Exception:
+            logger.exception("dama sweep failed")
+
+
+
+# ---------------- /dama, /winners and the big-win alert (admin only) ----------------
+async def dama_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """/dama                 - status
+    /dama on | off          - open / close Dama for the players (the owner can always test it)
+    /dama test on | off     - show / hide the "ሙከራ" label
+    /dama bet 10 1000       - smallest and biggest stake (ETB, per player)
+    /dama percent 10        - owner's share of the two stakes (%)
+    /dama time 90           - seconds a player has for each move"""
+    if update.effective_user.id not in ADMIN_IDS:
+        await update.effective_message.reply_text("\U0001f6ab Unauthorized.")
+        return
+    args = [str(a).lower() for a in (context.args or [])]
+    loop = asyncio.get_running_loop()
+    msg = ""
+    try:
+        if args[:1] == ["on"]:
+            await loop.run_in_executor(None, set_setting, "dama_enabled", 1)
+            msg = "✅ ዳማ ለተጫዋቾች ተከፍቷል።\n\n"
+        elif args[:1] == ["off"]:
+            await loop.run_in_executor(None, set_setting, "dama_enabled", 0)
+            msg = "✅ ዳማ ለተጫዋቾች ተዘግቷል (እርስዎ ብቻ ማየት ይችላሉ)።\n\n"
+        elif args[:2] in (["test", "on"], ["test", "off"]):
+            await loop.run_in_executor(None, set_setting, "dama_test_label", 1 if args[1] == "on" else 0)
+            msg = "✅ የ«ሙከራ» ምልክት %s።\n\n" % ("በርቷል" if args[1] == "on" else "ጠፍቷል")
+        elif args[:1] == ["bet"] and len(args) >= 3:
+            lo, hi = int(args[1]), int(args[2])
+            if lo < 1 or hi < lo:
+                raise ValueError("range")
+            await loop.run_in_executor(None, set_setting, "dama_min_bet", lo)
+            await loop.run_in_executor(None, set_setting, "dama_max_bet", hi)
+            msg = "✅ ውርርድ ከ%d እስከ %d ብር።\n\n" % (lo, hi)
+        elif args[:1] == ["percent"] and len(args) >= 2:
+            pc = float(args[1])
+            if not (0 <= pc <= 50):
+                raise ValueError("percent")
+            await loop.run_in_executor(None, set_setting, "dama_house_percent", pc)
+            msg = "✅ የባለቤቱ ድርሻ %s%%።\n\n" % money(pc)
+        elif args[:1] == ["time"] and len(args) >= 2:
+            sec = int(args[1])
+            if not (20 <= sec <= 600):
+                raise ValueError("time")
+            await loop.run_in_executor(None, set_setting, "dama_move_seconds", sec)
+            msg = "✅ ለእያንዳንዱ እንቅስቃሴ %d ሰከንድ።\n\n" % sec
+    except ValueError:
+        msg = "⚠️ ትዕዛዙ ትክክል አይደለም።\n\n"
+    dama_cfg_reset()
+    c = dama_cfg()
+    day = eth_day_start_utc()
+    with closing(db()) as con:
+        n_open = con.execute("SELECT COUNT(*) FROM dama_games WHERE status='open'").fetchone()[0]
+        n_act = con.execute("SELECT COUNT(*) FROM dama_games WHERE status='active'").fetchone()[0]
+        t = con.execute("SELECT COUNT(*), COALESCE(SUM(stake*2),0), COALESCE(SUM(commission),0) FROM dama_games "
+                        "WHERE status='done' AND created_at>=?", (day,)).fetchone()
+    await update.effective_message.reply_text(
+        msg + "🎲 ዳማ: %s%s\n💵 ውርርድ: %d - %d ብር (ለእያንዳንዱ ተጫዋች)\n📊 የባለቤቱ ድርሻ: %s%%\n⏱ ለአንድ እንቅስቃሴ: %d ሰከንድ\n\n"
+              "አሁን: %d ክፍት ጠረጴዛ · %d በመጫወት ላይ\nዛሬ: %d ጨዋታ · ውርርድ %s ብር · የእርስዎ ትርፍ %s ብር\n\n"
+              "/dama on · /dama off\n/dama test on · /dama test off\n/dama bet 10 1000\n/dama percent 10\n/dama time 90"
+        % ("ክፍት" if c["enabled"] else "ዝግ", " (ሙከራ)" if c["test"] else "", c["min_bet"], c["max_bet"], money(c["percent"]),
+           c["move_seconds"], n_open, n_act, t[0], money(t[1]), money(t[2])))
+
+
+def _winners_rows(since):
+    """{game: {uid: [bets, staked, paid]}} for Keno, Chicken Road, Sky Jet and Dama since a database time string."""
+    out = {"keno": {}, "chicken": {}, "jet": {}, "dama": {}}
+    def add(game, uid, stake, paid):
+        r = out[game].setdefault(int(uid), [0, 0.0, 0.0])
+        r[0] += 1
+        r[1] += float(stake)
+        r[2] += float(paid)
+    with closing(db()) as con:
+        for r in con.execute("SELECT user_id, stake, payout FROM keno_tickets WHERE status='paid' AND created_at>=?", (since,)).fetchall():
+            add("keno", r[0], r[1], r[2])
+        for r in con.execute("SELECT user_id, stake, payout FROM chicken_games WHERE status IN ('cashed','dead') AND created_at>=?", (since,)).fetchall():
+            add("chicken", r[0], r[1], r[2])
+        for r in con.execute("SELECT user_id, stake, payout FROM jet_bets WHERE status IN ('cashed','lost') AND created_at>=?", (since,)).fetchall():
+            add("jet", r[0], r[1], r[2])
+        for r in con.execute("SELECT p1, p2, stake, winner, payout FROM dama_games WHERE status='done' AND created_at>=?", (since,)).fetchall():
+            add("dama", r[0], r[2], r[4] if r[3] == 1 else (r[2] if r[3] == 0 else 0))
+            add("dama", r[1], r[2], r[4] if r[3] == 2 else (r[2] if r[3] == 0 else 0))
+    return out
+
+
+async def winners_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """/winners [days]  - who won the most (net) in Keno, Chicken Road, Sky Jet and Dama. Default: today.
+    /winners alert 1000 - tell me when one game pays a player this much net (0 = off)"""
+    if update.effective_user.id not in ADMIN_IDS:
+        await update.effective_message.reply_text("\U0001f6ab Unauthorized.")
+        return
+    args = [str(a).lower() for a in (context.args or [])]
+    if args[:1] == ["alert"]:
+        try:
+            v = float(args[1])
+            if v < 0:
+                raise ValueError
+            await asyncio.get_running_loop().run_in_executor(None, set_setting, "big_win_alert", v)
+            await update.effective_message.reply_text(
+                "✅ ከ%s ብር በላይ የሚያሸንፍ ተጫዋች ሲኖር እነግርዎታለሁ።" % money(v) if v > 0 else "✅ ማሳወቂያው ጠፍቷል።")
+        except (IndexError, ValueError):
+            await update.effective_message.reply_text("/winners alert 1000   (0 = ማሳወቂያ አጥፋ)")
+        return
+    days = 1
+    if args and args[0].isdigit():
+        days = max(1, min(60, int(args[0])))
+    since = eth_day_start_utc() if days == 1 else fmt_db(utc_now() - timedelta(days=days))
+    data = await asyncio.get_running_loop().run_in_executor(None, _winners_rows, since)
+    names = {"keno": "🎰 ኬኖ", "chicken": "🐔 Chicken Road", "jet": "✈️ Sky Jet", "dama": "🎲 ዳማ"}
+    lines = ["🏆 ከፍተኛ አሸናፊዎች — %s" % ("ዛሬ" if days == 1 else "ባለፉት %d ቀናት" % days)]
+    for g in ("keno", "chicken", "jet", "dama"):
+        rows = data[g]
+        lines.append("\n%s" % names[g])
+        if not rows:
+            lines.append("  ምንም ጨዋታ የለም")
+            continue
+        staked = sum(r[1] for r in rows.values())
+        paid = sum(r[2] for r in rows.values())
+        lines.append("  ተጫዋቾች %d · ውርርድ %s · ክፍያ %s · የእርስዎ ትርፍ %s ብር" % (len(rows), money(staked), money(paid), money(staked - paid)))
+        ranked = sorted(rows.items(), key=lambda kv: kv[1][2] - kv[1][1], reverse=True)
+        won = [(u, r) for u, r in ranked if r[2] - r[1] > 0][:5]
+        if g == "dama":
+            lines.append("  (ዳማ በተጫዋቾች መካከል ነው፤ ትርፍዎ የባለቤት ድርሻ ብቻ ነው)")
+        for u, r in won:
+            lines.append("  • %s (%d) — %d ጨዋታ · አስገባ %s · ወሰደ %s · ትርፍ +%s" % (display_name(u), u, r[0], money(r[1]), money(r[2]), money(r[2] - r[1])))
+        if not won:
+            lines.append("  ያሸነፈ የለም")
+    text = "\n".join(lines)
+    for k in range(0, len(text), 3800):
+        await update.effective_message.reply_text(text[k:k + 3800])
+
+
+BIG_WIN_SOURCES = (
+    ("keno", "🎰 ኬኖ", "SELECT id, user_id, stake, payout FROM keno_tickets WHERE status='paid' AND id>? ORDER BY id LIMIT 200"),
+    ("chicken", "🐔 Chicken Road", "SELECT id, user_id, stake, payout FROM chicken_games WHERE status='cashed' AND id>? ORDER BY id LIMIT 200"),
+    ("jet", "✈️ Sky Jet", "SELECT id, user_id, stake, payout FROM jet_bets WHERE status='cashed' AND id>? ORDER BY id LIMIT 200"),
+    ("dama", "🎲 ዳማ", "SELECT id, CASE winner WHEN 1 THEN p1 ELSE p2 END AS user_id, stake, payout FROM dama_games "
+                       "WHERE status='done' AND winner IN (1,2) AND id>? ORDER BY id LIMIT 200"),
+)
+
+
+def big_win_check():
+    """Tell the owner about every new game where a player won at least `big_win_alert` ETB net."""
+    with closing(db()) as con:
+        limit = float(setting_con(con, "big_win_alert"))
+        for key, label, sql in BIG_WIN_SOURCES:
+            skey = "bw_last_" + key
+            last = int(setting_con(con, skey))
+            if last < 0:        # first run: start from now, never flood the owner with old wins
+                tbl = {"keno": "keno_tickets", "chicken": "chicken_games", "jet": "jet_bets", "dama": "dama_games"}[key]
+                last = int(con.execute("SELECT COALESCE(MAX(id),0) FROM " + tbl).fetchone()[0])
+                con.execute("INSERT INTO app_settings(key, value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (skey, repr(float(last))))
+                con.commit()
+                continue
+            rows = con.execute(sql, (last,)).fetchall()
+            if not rows:
+                continue
+            newest = max(int(r[0]) for r in rows)
+            con.execute("INSERT INTO app_settings(key, value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (skey, repr(float(newest))))
+            con.commit()
+            if limit <= 0:
+                continue
+            for r in rows:
+                net = float(r["payout"]) - float(r["stake"])
+                if net >= limit:
+                    notify_admins("🏆 ትልቅ ድል! %s\n👤 %s (%s)\n💵 ውርርድ %s ብር → ክፍያ %s ብር (ትርፍ +%s)"
+                                  % (label, display_name(r["user_id"]), r["user_id"], money(r["stake"]), money(r["payout"]), money(net)))
+
+
+def big_win_loop():
+    time.sleep(20)
+    while True:
+        try:
+            big_win_check()
+        except Exception:
+            logger.exception("big win check failed")
+        time.sleep(20)
+
+
 def arcade_start():
     arcade_init_tables()
+    dama_init_tables()
+    threading.Thread(target=dama_loop, daemon=True, name="dama-loop").start()
+    threading.Thread(target=big_win_loop, daemon=True, name="bigwin-loop").start()
     jet_recover()
     with closing(db()) as con:
         row = con.execute("SELECT COALESCE(MAX(round_no),0) FROM jet_rounds").fetchone()
@@ -7120,6 +7991,8 @@ async def arcade_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 bot_application.add_handler(CommandHandler("arcade", arcade_command))
+bot_application.add_handler(CommandHandler("dama", dama_command))
+bot_application.add_handler(CommandHandler("winners", winners_command))
 
 
 @app.after_request
@@ -7198,6 +8071,7 @@ def api_miniapp_game():
             **bonus_info(),
             **keno_flags(uid),
             **arcade_flags(uid),
+            **dama_flags(uid),
             "round": game_state["round"],
             "phase": game_state["phase"],
             "selection_ends_at": game_state["selection_ends_at"],
