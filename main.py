@@ -981,7 +981,7 @@ def spawn_bot_cards_tick():
     try:
         if int(get_setting("bot_enabled")) != 1:
             return
-        target = max(0, min(200, int(get_setting("bot_cards_per_round"))))
+        target = max(0, min(TOTAL_CARDS, int(get_setting("bot_cards_per_round"))))
     except Exception:
         return
     if target <= 0:
@@ -3483,7 +3483,7 @@ async def botcards_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
             f"🤖 ሁኔታ: {'በርቷል ✅' if en else 'ጠፍቷል ⏸'}\n"
             f"🎴 የቦት ካርድ ብዛት: {cnt}\n"
             f"👤 የሰው ማሸነፍ እድል: {hp}%\n\n"
-            f"/botcards 2 — ካርድ ብዛት (0-200)\n"
+            f"/botcards 2 — ካርድ ብዛት (0-600)\n"
             f"/botcards on / off — ማብራት/ማጥፋት\n"
             f"/humanwin 15 — የሰው ማሸነፍ መቶኛ"
         )
@@ -3491,7 +3491,7 @@ async def botcards_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if args[0] in ("on", "off"):
         set_setting("bot_enabled", 1 if args[0] == "on" else 0)
         await update.effective_message.reply_text(f"✅ ቦት {'በርቷል' if args[0] == 'on' else 'ጠፍቷል'}።")
-    elif args[0].isdigit() and 0 <= int(args[0]) <= 200:
+    elif args[0].isdigit() and 0 <= int(args[0]) <= TOTAL_CARDS:
         set_setting("bot_cards_per_round", int(args[0]))
         await update.effective_message.reply_text(f"✅ የቦት ካርድ ብዛት ወደ {args[0]} ተቀይሯል።")
     else:
@@ -3682,7 +3682,7 @@ ADMIN_HTML = r"""<!doctype html><html lang="am"><head><meta charset="utf-8"><met
 <div>&#x1218;&#x130B;&#x1260;&#x12E3; &#x1266;&#x1290;&#x1235; &#x12E8;&#x121A;&#x12A8;&#x1348;&#x1208;&#x12CD;&#x1363; &#x12E8;&#x1270;&#x130B;&#x1260;&#x12D8;&#x12CD; &#x1230;&#x12CD; &#x1262;&#x12EB;&#x1295;&#x1235; &#x12E8;&#x121A;&#x12EB;&#x1235;&#x1308;&#x1263;&#x12CD; &#x1265;&#x122D;<input type="number" id="st-rmd"></div>
 <div>ተቆራጭ — የባለቤት ድርሻ በመቶ (%) ከእያንዳንዱ ዙር ገንዘብ (ለውጡ ከሚቀጥለው ዙር ጀምሮ ይሠራል)<input type="number" id="st-hp" step="0.5" min="0" max="90"></div>
 <div>ራስ-ሰር ተጫዋች (1 = በርቷል፣ 0 = ጠፍቷል)<input type="number" id="st-be" step="1" min="0" max="1"></div>
-<div>በአንድ ዙር የሚያዙ ካርዶች ብዛት (0 - 200)<input type="number" id="st-bc" step="1" min="0" max="200"></div>
+<div>በአንድ ዙር የሚያዙ ካርዶች ብዛት (0 - 600)<input type="number" id="st-bc" step="1" min="0" max="600"></div>
 <div>የሰው ማሸነፍ መቶኛ (%) (0 - 100)<input type="number" id="st-hw" step="1" min="0" max="100"></div>
 <button id="st-save" class="primary-btn">&#x1F4BE; &#x12A0;&#x1235;&#x1240;&#x121D;&#x1325;</button></div>
 <h2>&#x1F381; &#x12E8;&#x12AD;&#x120A;&#x121D; &#x1266;&#x1290;&#x1236;&#x127D; (&#x1208;&#x1218;&#x1300;&#x1218;&#x122A;&#x12EB;&#x12CE;&#x1279; N &#x1230;&#x12CE;&#x127D;)</h2>
