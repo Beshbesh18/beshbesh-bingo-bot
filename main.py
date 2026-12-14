@@ -711,6 +711,35 @@ BOT_NAMES = [
 ]
 BOT_UID_BASE = -900000
 
+# v32: more bot names so 600 bot cards rarely repeat a name (each name is used once per round before any repeats)
+_EXTRA_BASE = [
+    "Abiy", "Addisu", "Adane", "Alazar", "Ayele", "Bekalu", "Belay", "Bizuayehu", "Binyam", "Daniel_G",
+    "Degu", "Desta", "Dejene", "Demeke", "Eshetu", "Eyasu", "Fikadu", "Fasil", "Fekadu", "Gashu",
+    "Genet", "Getnet", "Girum", "Habte", "Hagos", "Henok_T", "Kassahun", "Kebebew", "Kefyalew", "Kibrom",
+    "Lijalem", "Maereg", "Melkamu", "Mengistu", "Mihret", "Minale", "Misganaw", "Nebeyu", "Nesredin", "Netsanet",
+    "Robe", "Sileshi", "Shewit", "Simon", "Tadele", "Tafari", "Tamrat", "Tariku", "Tekle", "Temesgen_B",
+    "Tesfaye_A", "Tewodros_M", "Wendimu", "Worku", "Yacob", "Yeshi", "Yidnekachew", "Yilma", "Zewdu", "Zenebe",
+    "Abeba", "Almaz", "Aster", "Azeb", "Bezawit", "Birtukan", "Blen", "Chaltu", "Eleni", "Emebet",
+    "Etenesh", "Feven", "Firehiwot", "Genet_A", "Hanna", "Kokeb", "Lemlem", "Mahlet", "Mekdes", "Mulu",
+    "Rahel", "Rediet", "Saba", "Saron", "Senait", "Sofia", "Tsion", "Tizita", "Welela", "Yerusalem",
+    "Zewditu", "Zeritu", "Mesi", "Kiki", "Bini", "Nahu", "Tomi", "Samri", "Eshu", "Gedi",
+    "Habesha_Lion", "Addis_King", "Shola_Boy", "Merkato_Boy", "Bole_Boy", "Piassa_Guy", "Arada_Boy", "Gojjam_Boy", "Wollo_Boy", "Shewa_Boy",
+    "Lucky_Boy", "Lucky_Girl", "Big_Win", "Fast_Fingers", "Cool_Guy", "King_Bingo", "Queen_Bingo", "Bingo_Master", "Bingo_Boy", "Jackpot_Boy",
+    "Gold_Hand", "Silver_Star", "Night_King", "Day_Dreamer", "Smart_Player", "Winner_Winner", "Sky_Walker", "Red_Lion", "Blue_Eagle", "Green_Wolf",
+]
+_INITIALS = "ABDEFGHKLMNSTWYZ"
+_EMOJIS = ["\U0001f525", "\U0001f451", "\u26a1", "\U0001f4b0", "\U0001f340", "\U0001f60e", "\U0001f3af", "\u2b50", "\U0001f3c6", "\U0001f4aa", "\U0001f60d", "\U0001f981"]
+_name_rng = random.Random(600)
+_seen_names = set(BOT_NAMES)
+for _b in _EXTRA_BASE:
+    _variants = [_b]
+    _variants += ["%s_%s" % (_b, _name_rng.choice(_INITIALS)) for _ in range(2)]
+    _variants += ["%s %s" % (_b, _name_rng.choice(_EMOJIS)) for _ in range(2)]
+    for _v in _variants:
+        if _v not in _seen_names:
+            _seen_names.add(_v)
+            BOT_NAMES.append(_v)
+
 
 def is_bot_uid(uid):
     try:
