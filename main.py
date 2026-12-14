@@ -530,6 +530,16 @@ def card_ranking(start=None, end=None):
         wk_start, wk_end, _prev = rank_week_bounds()
         start, end = wk_start, wk_end
     where, args = "r.status!='refunded'", []
+    try:
+        with closing(db()) as _c:
+            _row = _c.execute("SELECT value FROM app_settings WHERE key='bot_rank_from'").fetchone()
+        _bf = datetime.utcfromtimestamp(float(_row["value"])) if _row else None
+    except Exception:
+        _bf = None
+    if _bf is not None:
+        # v32: bot rows count only from the time the varied-bot rule started
+        where += " AND (rp.user_id > ? OR r.created_at >= ?)"
+        args += [BOT_UID_BASE, _ts(_bf)]
     if start is not None:
         where += " AND r.created_at>=?"
         args.append(_ts(start))
@@ -551,6 +561,12 @@ def rank_last_week(limit=3):
 
 
 init_db()
+try:
+    with closing(db()) as _con:
+        _con.execute("INSERT OR IGNORE INTO app_settings(key, value) VALUES('bot_rank_from', ?)", (repr(float(time.time())),))
+        _con.commit()
+except Exception:
+    pass
 
 
 # ------------------------------ Game State ---------------------------
@@ -741,6 +757,15 @@ for _b in _EXTRA_BASE:
             BOT_NAMES.append(_v)
 
 
+# v32: every bot slot keeps ONE name for good, and has its own activity level (some play almost every round,
+# some only now and then), so the Rank shows different numbers like real players.
+_slot_rng = random.Random(2026)
+BOT_SLOT_NAMES = list(BOT_NAMES)
+_slot_rng.shuffle(BOT_SLOT_NAMES)
+BOT_SLOT_COUNT = len(BOT_SLOT_NAMES)
+BOT_SLOT_WEIGHTS = [0.02 + _slot_rng.random() ** 2.2 for _ in range(BOT_SLOT_COUNT)]
+
+
 def is_bot_uid(uid):
     try:
         return int(uid) <= BOT_UID_BASE
@@ -750,7 +775,8 @@ def is_bot_uid(uid):
 
 def display_name(uid):
     if is_bot_uid(uid):
-        return game_state.get("bot_names", {}).get(int(uid), "Player")
+        k = BOT_UID_BASE - int(uid)   # slot number 1..BOT_SLOT_COUNT
+        return BOT_SLOT_NAMES[k - 1] if 1 <= k <= BOT_SLOT_COUNT else "Player"
     row = get_user(uid)
     if not row:
         return "Player"
@@ -988,12 +1014,12 @@ def _add_single_bot_card(current_bot_cards):
     if not available:
         return False
     card_num = random.choice(available)
-    bot_uid = BOT_UID_BASE - (current_bot_cards + 1)
-    bot_names_map = game_state.setdefault("bot_names", {})
-    if bot_uid not in bot_names_map:
-        used = set(bot_names_map.values())
-        choices = [n for n in BOT_NAMES if n not in used] or BOT_NAMES
-        bot_names_map[bot_uid] = random.choice(choices)
+    used_slots = {BOT_UID_BASE - int(u) for u in game_state["player_cards"] if is_bot_uid(u)}
+    free_slots = [k for k in range(1, BOT_SLOT_COUNT + 1) if k not in used_slots]
+    if not free_slots:
+        return False
+    slot = random.choices(free_slots, weights=[BOT_SLOT_WEIGHTS[k - 1] for k in free_slots], k=1)[0]
+    bot_uid = BOT_UID_BASE - slot
 
     game_state["taken_card_numbers"].add(card_num)
     game_state["player_cards"].setdefault(bot_uid, []).append(card_num)
